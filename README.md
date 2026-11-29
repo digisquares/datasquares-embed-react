@@ -296,7 +296,7 @@ replace the hook's.
 |---|---|
 | `onReady` | the embed authorized and rendered: `contentType` (`dashboard`, `report`, `presentation`, or `menu` while the embed's gallery shows), `pages` (a dashboard's; none for a report or a presentation), and with a menu token `items` (the person's menu) and `item` (the one shown) |
 | `onItemChange` | a menu token: another item of the menu is shown (picked in the embed's menu, or opened with `open`) |
-| `onError` | it could not render — `invalid`, `forbidden`, `network`, `password-required`, `expired` (a session ended with no new token) — or it never spoke: `timeout`, with a `cause` naming the likely reasons — or your `getToken` failed: then `kind` is `invalid` and `cause` is what it threw (or a `TypeError` for an empty or over-long token) |
+| `onError` | it could not render — `invalid`, `forbidden`, `network`, `password-required`, `expired` (a session ended with no new token) — or it never spoke: `timeout`, with a `cause` naming the likely reasons — or your `getToken` failed: then `kind` is `invalid` and `cause` is what it threw (or a `TypeError` for an empty or over-long token). `code`, when the embed gives one, is the server's reason (`EMBED_TENANT_MISMATCH`, `EMBED_ATTRIBUTES_REFUSED`, …), for your logs and support |
 | `onStatusChange` | the status changed: `loading` (it starts so), `ready`, `error` |
 | `onPageChange` | the visible dashboard page changed |
 | `onPointClick` | a chart data point was clicked |
@@ -362,13 +362,13 @@ first opens.
 | Event | Fires when |
 |---|---|
 | `onReady` | the chat can answer; with a menu token, `items` is the menu it asks about |
-| `onAnswer` | an answer is finished: `{ question, answer, conversationId, blocked, followUps, answerIndex, charts?, tables? }` (`blocked`: it was withheld; `followUps`: the questions it offers next; `answerIndex`: its number in the conversation; `charts` and `tables`: what it showed, as data, [below](#what-an-answer-showed-charts-and-tables)) |
+| `onAnswer` | an answer is finished: `{ question, answer, conversationId, blocked, followUps, answerIndex, charts?, tables?, creditsLow? }` (`blocked`: it was withheld; `followUps`: the questions it offers next; `answerIndex`: its number in the conversation; `charts` and `tables`: what it showed, as data, [below](#what-an-answer-showed-charts-and-tables); `creditsLow`: the person's organization is running low on AI credits, [below](#ai-credits-running-low-and-used-up)) |
 | `onFeedback` | the person rated an answer: `{ conversationId, answerIndex, rating, reason, note }` (`rating`: `up` or `down`; `reason` for a `down`; `note`: what they typed, which only you get) |
 | `onSaved` | the person added a chart or a table of an answer to a dashboard of theirs: `{ conversationId, answerIndex, title, dashboardId, dashboardName }`. Only in a chat for people of your own company, where the embed app allows it; a customer's chat and the standalone analyst never offer it |
 | `onFollowUp` | the person picked a question instead of typing it: `{ conversationId, question, source }` (`source`: `follow-up` under an answer, or `suggestion`) |
 | `onConversationChange` | another conversation shows (a new one: `null` until its first answer) |
-| `onLimitReached` | a monthly budget or an hourly limit stopped a question: `{ code, scope, message }` (`scope`: `person` or `tenant`); the chat says so in its own words |
-| `onError` | it could not start (`forbidden` includes a token without Ask AI), never spoke (`timeout`), or `getToken` failed |
+| `onLimitReached` | a monthly budget or an hourly limit stopped a question: `{ code, scope, message, left?, resetsAt? }` (`scope`: `person` or `tenant`; `left`: whole credits left, 0; `resetsAt`: when a monthly amount comes back, [below](#ai-credits-running-low-and-used-up)); the chat says so in its own words |
+| `onError` | it could not start (`forbidden` includes a token without Ask AI), never spoke (`timeout`), or `getToken` failed; `code`, when the chat gives one, is the server's reason |
 | `onStatusChange`, `onModeChange`, `onOpenChange` | the status, the mode, the panel opened or folded |
 
 ```tsx
@@ -440,9 +440,10 @@ const chat = useDataSquaresChat({ defaultMode: 'panel' })
 ```
 
 In your tests, `simulateChat(iframe)` from `/testing` speaks as the chat:
-`ready({ items })`, `answer(…)` (with `charts` and `tables` if you pass them),
-`feedback(…)`, `followUp(…)`, `conversationChange(id)`, `limit(…)`,
-`requestMode(mode)`, `error(kind)`, `requestToken()`, and `commands` and
+`ready({ items })`, `answer(…)` (with `charts`, `tables` and `creditsLow` if
+you pass them), `feedback(…)`, `followUp(…)`, `conversationChange(id)`,
+`limit(…)` (with `left` and `resetsAt` if you pass them), `requestMode(mode)`,
+`error(kind, { code })`, `requestToken()`, and `commands` and
 `context` (the latest one sent) to assert on. In `panel` mode, open the panel
 first: the frame mounts then.
 
@@ -507,11 +508,13 @@ something.
   onAnswer={({ charts, tables }) => {
     for (const chart of charts ?? []) {
       // { title, kind: 'bar' | 'line' | 'area' | 'pie', labels: ['North', 'South'],
-      //   series: [{ name: 'Revenue', values: [120, 95] }], stacked?, source?, item?, truncated? }
+      //   series: [{ name: 'Revenue', values: [120, 95], format?: { kind: 'currency', currency: 'INR', decimals: 2 } }],
+      //   labelFormat?, stacked?, source?, item?, truncated? }
       console.log(chart.title, chart.labels, chart.series)
     }
     for (const table of tables ?? []) {
-      // { title, columns: ['Customer', 'Orders'], rows: [['Acme', 12]], source?, item?, truncated? }
+      // { title, columns: ['Customer', 'Orders'], rows: [['Acme', 12]],
+      //   formats?: [null, { kind: 'number', decimals: 0 }], source?, item?, truncated? }
       console.log(table.title, table.columns, table.rows.length)
     }
   }}
@@ -524,13 +527,77 @@ only well-formed entries, at most 3 charts and 3 tables, 50 labels a chart, 12
 columns and 200 rows a table (`CHAT_VISUAL_LIMITS`); one cut short is
 `truncated`. The types are `ChatChart` and `ChatTable`.
 
+The values stay raw numbers; the formats say how the chat wrote them, in the
+embed app's locale and currency, so your page can write them the same way
+(`ChatColumnFormat`):
+
+| Format | |
+|---|---|
+| `{ kind: 'number', decimals? }` | A number. |
+| `{ kind: 'percent', decimals? }` | A percentage, as a fraction: `0.31` is 31% (what `Intl.NumberFormat`'s `style: 'percent'` takes). |
+| `{ kind: 'currency', currency, decimals? }` | An amount in `currency` (ISO 4217, e.g. `INR`). |
+| `{ kind: 'date', grain? }` | A date grouped by `day`, `week`, `month`, `quarter` or `year`; the value is text such as `2026-11-01`. |
+
+A chart's series each may carry `format`; `labelFormat` is there when its
+labels are dates grouped by a period. A table's `formats` has one entry a
+column, in the columns' order (`null`: as it is), and is there only when it
+names one. The SDK keeps only well-formed formats (a known `kind`, `decimals`
+a whole number from 0 to 20, a three-letter currency) and keeps the chart or
+table without the ones that are not.
+
+### AI credits: running low, and used up
+
+When the person's organization is running low on AI credits, each answer
+carries `creditsLow: { left, message }`: `left` is the whole credits it has
+left (rounded down), `message` the chat's own line. The chat shows that line
+once a session, with no figure: the figure is yours to show, beside your own
+way to buy more. When a budget stops a question, `onLimitReached` carries
+`left` (0) and, when a monthly amount will come back, `resetsAt`, an ISO 8601
+instant (the start of the next budget month, in the embed app's time zone).
+With no `resetsAt` (only given credits, now used up), nothing comes back by
+itself. `useDataSquaresChat()` keeps both: `lastAnswer.creditsLow`, and `limit`
+(cleared by the next answer).
+
+```tsx
+function AskAI() {
+  const chat = useDataSquaresChat({ defaultMode: 'panel' })
+  const low = chat.lastAnswer?.creditsLow
+  const stop = chat.limit
+  // In the viewer's own locale and time zone.
+  const backOn = stop?.resetsAt ? new Intl.DateTimeFormat(undefined, { dateStyle: 'long' }).format(new Date(stop.resetsAt)) : null
+
+  return (
+    <>
+      {stop?.scope === 'tenant' ? (
+        <p>
+          {backOn ? `Ask AI is back on ${backOn}.` : 'Your AI credits are used up.'} <a href="/billing/ai-credits">Buy AI credits</a>
+        </p>
+      ) : low ? (
+        <p>
+          {low.left.toLocaleString()} AI {low.left === 1 ? 'credit' : 'credits'} left <a href="/billing/ai-credits">Buy more</a>
+        </p>
+      ) : null}
+      <DataSquaresChat {...chat.bind} baseUrl="https://app.datasquares.ai" getToken={getToken} />
+    </>
+  )
+}
+```
+
+`resetsAt` is an instant: a viewer west of the embed app's time zone sees the
+evening before (add `timeStyle: 'short'` to say the hour too).
+
+These fields come from DataSquares as released on 29–30 November 2026: `left`
+and `resetsAt` on a limit, `creditsLow` and the formats on an answer. An
+earlier DataSquares sends none of them, and each is then absent: the events
+are as in 0.5.0. A `code` on an error is read whenever DataSquares gives one.
+
 ## Without React: `<datasquares-chat>` and `<datasquares-embed>`
 
 The same chat and embed as plain custom elements, for any page: no framework,
 nothing to build. One script defines both:
 
 ```html
-<script type="module" src="https://unpkg.com/@digisquares/datasquares-react@0.5.0/dist/element.js"></script>
+<script type="module" src="https://unpkg.com/@digisquares/datasquares-react@0.5.1/dist/element.js"></script>
 
 <datasquares-embed id="board" base-url="https://app.datasquares.ai" token-url="/analytics-token" menu="tabs"></datasquares-embed>
 
@@ -574,12 +641,28 @@ Events (each a bubbling `CustomEvent` whose `detail` is what the React callback
 gets): `ds-ready`, `ds-answer`, `ds-feedback`, `ds-saved`, `ds-follow-up`,
 `ds-conversation-change`, `ds-limit`, `ds-mode-change`, `ds-open-change`,
 `ds-error`, `ds-status-change`. `ds-answer`'s `detail` carries `charts` and
-`tables` when the answer showed any. A `ds-mode-change` the person started in the chat
-is cancelable: `preventDefault()` keeps the mode you chose.
+`tables` (with their formats) when the answer showed any, and `creditsLow`
+while the organization is running low on AI credits; `ds-limit`'s carries
+`left` and `resetsAt`, and `ds-error`'s `code`, when the chat gives them
+([above](#ai-credits-running-low-and-used-up)). A `ds-mode-change` the person
+started in the chat is cancelable: `preventDefault()` keeps the mode you chose.
 
 ```js
 const chat = document.querySelector('datasquares-chat')
+const credits = document.querySelector('#ai-credits-left')
 chat.addEventListener('ds-feedback', (e) => sendToSupport(e.detail))
+chat.addEventListener('ds-answer', (e) => {
+  const low = e.detail.creditsLow
+  credits.hidden = !low
+  if (low) credits.textContent = `${low.left.toLocaleString()} AI credits left`
+})
+chat.addEventListener('ds-limit', (e) => {
+  const { resetsAt } = e.detail
+  if (resetsAt) {
+    credits.hidden = false
+    credits.textContent = `Ask AI is back on ${new Intl.DateTimeFormat(undefined, { dateStyle: 'long' }).format(new Date(resetsAt))}`
+  }
+})
 chat.ask('Why did margin drop?')
 ```
 
@@ -639,7 +722,7 @@ it('shows the pages and switches on click', async () => {
 ```
 
 It has `ready` (`ready({ items, item })` speaks as a menu), `itemChange`,
-`resize`, `error`, `pageChange`, `pointClick`, `filterChange`, `requestToken`,
+`resize`, `error` (`error(kind, { code })`), `pageChange`, `pointClick`, `filterChange`, `requestToken`,
 `setState` and `send`, and `commands` and `tokens` to assert on. After `reload()` (a new iframe), call `simulateEmbed` again. Never import it
 in application code: it replaces the frame's window.
 
