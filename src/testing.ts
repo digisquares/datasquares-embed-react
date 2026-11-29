@@ -18,6 +18,7 @@ import {
   EMBED_PROTOCOL_VERSION,
   type ChatChart,
   type ChatContext,
+  type ChatCreditsLow,
   type ChatFeedbackReason,
   type ChatTable,
   type EmbedContentType,
@@ -58,8 +59,8 @@ export interface EmbedSimulator {
   itemChange(item: EmbedMenuItem): void
   /** The embed's content is this tall. */
   resize(height: number): void
-  /** The embed could not render. */
-  error(kind: EmbedErrorKind): void
+  /** The embed could not render (with the server's reason, `code`, as a newer embed gives it). */
+  error(kind: EmbedErrorKind, details?: { code?: string }): void
   pageChange(pageId: string): void
   pointClick(cardId: string, value: string): void
   filterChange(filters: EmbedFilter[]): void
@@ -150,7 +151,8 @@ export function simulateEmbed(target: HTMLIFrameElement | ParentNode, options: S
       }),
     itemChange: (item) => send({ type: 'ds:item-change', version: EMBED_PROTOCOL_VERSION, item }),
     resize: (height) => send({ type: 'ds:resize', version: EMBED_PROTOCOL_VERSION, height }),
-    error: (kind) => send({ type: 'ds:error', version: EMBED_PROTOCOL_VERSION, kind }),
+    error: (kind, details = {}) =>
+      send({ type: 'ds:error', version: EMBED_PROTOCOL_VERSION, kind, ...(details.code !== undefined ? { code: details.code } : {}) }),
     pageChange: (pageId) => send({ type: 'ds:page-change', version: EMBED_PROTOCOL_VERSION, pageId }),
     pointClick: (cardId, value) => send({ type: 'ds:point-click', version: EMBED_PROTOCOL_VERSION, cardId, value }),
     filterChange: (filters) => send({ type: 'ds:filter-change', version: EMBED_PROTOCOL_VERSION, filters }),
@@ -177,7 +179,10 @@ export interface ChatSimulator {
   readonly tokens: string[]
   /** The chat is ready to answer; with a menu token, pass the menu it asks about. */
   ready(info?: { items?: EmbedMenuItem[] }): void
-  /** An answer is finished (with the follow-ups it offers, its number in the conversation, and the charts and tables it showed). */
+  /**
+   * An answer is finished (with the follow-ups it offers, its number in the conversation, the charts and tables it
+   * showed, with their formats, and `creditsLow` when the organization is running low on AI credits).
+   */
   answer(answer: {
     question: string
     answer: string
@@ -187,6 +192,7 @@ export interface ChatSimulator {
     answerIndex?: number | null
     charts?: ChatChart[]
     tables?: ChatTable[]
+    creditsLow?: ChatCreditsLow
   }): void
   /** The person rated an answer. */
   feedback(feedback: { conversationId: string; answerIndex?: number; rating: 'up' | 'down'; reason?: ChatFeedbackReason | null; note?: string | null }): void
@@ -198,12 +204,12 @@ export interface ChatSimulator {
   readonly context: ChatContext | null | undefined
   /** The chat shows another conversation. */
   conversationChange(conversationId: string | null): void
-  /** A budget or an hourly limit stopped a question. */
-  limit(limit: { code: 'EMBED_AI_BUDGET_REACHED' | 'EMBED_AI_RATE_LIMITED'; scope?: 'person' | 'tenant' | null; message: string }): void
+  /** A budget or an hourly limit stopped a question (a budget: what is left, and when it comes back if it does). */
+  limit(limit: { code: 'EMBED_AI_BUDGET_REACHED' | 'EMBED_AI_RATE_LIMITED'; scope?: 'person' | 'tenant' | null; message: string; left?: number; resetsAt?: string }): void
   /** The person asked, in the chat's own controls, to show it another way. */
   requestMode(mode: 'inline' | 'panel' | 'fullscreen' | 'minimized'): void
-  /** The chat could not start. */
-  error(kind: EmbedErrorKind): void
+  /** The chat could not start (with the server's reason, `code`, as a newer chat gives it). */
+  error(kind: EmbedErrorKind, details?: { code?: string }): void
   /** The chat asks for a signed token; resolves with the one the component answered. */
   requestToken(reason?: 'start' | 'renew', timeoutMs?: number): Promise<string>
   /** Send any message as the chat. */
@@ -234,6 +240,7 @@ export function simulateChat(target: HTMLIFrameElement | ParentNode, options: Om
         // As the chat sends them: only when the answer showed something.
         ...(a.charts ? { charts: a.charts } : {}),
         ...(a.tables ? { tables: a.tables } : {}),
+        ...(a.creditsLow ? { creditsLow: a.creditsLow } : {}),
       }),
     feedback: (f) =>
       embed.send({ type: 'ds:chat-feedback', version: v, conversationId: f.conversationId, answerIndex: f.answerIndex ?? 0, rating: f.rating, reason: f.reason ?? null, note: f.note ?? null }),
@@ -245,7 +252,17 @@ export function simulateChat(target: HTMLIFrameElement | ParentNode, options: Om
       return last && last.type === 'ds:set-context' ? last.context : undefined
     },
     conversationChange: (conversationId) => embed.send({ type: 'ds:conversation-change', version: v, conversationId }),
-    limit: (l) => embed.send({ type: 'ds:chat-limit', version: v, code: l.code, scope: l.scope ?? null, message: l.message }),
+    // As the chat sends them: `left` and `resetsAt` only when there is one.
+    limit: (l) =>
+      embed.send({
+        type: 'ds:chat-limit',
+        version: v,
+        code: l.code,
+        scope: l.scope ?? null,
+        message: l.message,
+        ...(l.left !== undefined ? { left: l.left } : {}),
+        ...(l.resetsAt !== undefined ? { resetsAt: l.resetsAt } : {}),
+      }),
     requestMode: (mode) => embed.send({ type: 'ds:mode-request', version: v, mode }),
     error: embed.error,
     requestToken: embed.requestToken,
