@@ -129,6 +129,15 @@ describe('<DataSquaresEmbed> message validation', () => {
     expect(onError).toHaveBeenCalledWith({ kind: 'forbidden' })
   })
 
+  it('0.5.1: an error carries the server\'s code when the embed gives one; a malformed code is dropped', () => {
+    const { iframe, onError } = renderEmbed()
+    dispatch({ type: 'ds:error', version: 1, kind: 'forbidden', code: 'EMBED_TENANT_MISMATCH' }, BASE, iframe.contentWindow)
+    expect(onError).toHaveBeenLastCalledWith({ kind: 'forbidden', code: 'EMBED_TENANT_MISMATCH' })
+    dispatch({ type: 'ds:error', version: 1, kind: 'invalid', code: 'not a code!' }, BASE, iframe.contentWindow)
+    expect(onError.mock.lastCall![0]).toEqual({ kind: 'invalid' })
+    expect('code' in onError.mock.lastCall![0]).toBe(false)
+  })
+
   it('posts commands to the exact embed origin', () => {
     const { ref, iframe } = renderEmbed()
     const post = vi.fn()

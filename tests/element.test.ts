@@ -252,6 +252,48 @@ describe('<datasquares-chat>', () => {
     expect('charts' in (answers[1] as object)).toBe(false)
   })
 
+  it('0.5.1: ds-limit carries left and resetsAt, ds-answer creditsLow and the formats, ds-error a code', () => {
+    const el = chat({ mode: 'inline' })
+    const sim = simulateChat(frameOf(el)!, { act: now })
+    const limits = events(el, 'ds-limit')
+    const answers = events(el, 'ds-answer')
+    const errors = events(el, 'ds-error')
+    const low = { left: 12, message: "Your organization's AI credits are running low." }
+    const table = { title: 'Revenue', columns: ['Region', 'Revenue'], rows: [['North', 1200]], formats: [null, { kind: 'currency' as const, currency: 'INR', decimals: 2 }] }
+    sim.limit({ code: 'EMBED_AI_BUDGET_REACHED', scope: 'person', message: 'Paused.', left: 0, resetsAt: '2026-12-01T00:00:00.000Z' })
+    sim.answer({ question: 'q', answer: 'a', tables: [table], creditsLow: low })
+    sim.error('forbidden', { code: 'EMBED_ATTRIBUTES_REFUSED' })
+    expect(limits).toEqual([{ code: 'EMBED_AI_BUDGET_REACHED', scope: 'person', message: 'Paused.', left: 0, resetsAt: '2026-12-01T00:00:00.000Z' }])
+    expect(answers).toEqual([{ question: 'q', answer: 'a', conversationId: null, blocked: false, followUps: [], answerIndex: null, tables: [table], creditsLow: low }])
+    expect(errors).toEqual([{ kind: 'forbidden', code: 'EMBED_ATTRIBUTES_REFUSED' }])
+  })
+
+  it('0.5.1: malformed new fields are dropped and the rest of each event arrives; a frame without them is as before', () => {
+    const el = chat({ mode: 'inline' })
+    const sim = simulateChat(frameOf(el)!, { act: now })
+    const limits = events(el, 'ds-limit')
+    const answers = events(el, 'ds-answer')
+    const errors = events(el, 'ds-error')
+    sim.send({ type: 'ds:chat-limit', version: 1, code: 'EMBED_AI_BUDGET_REACHED', scope: 'tenant', message: 'Used up.', left: -3, resetsAt: 'soon' })
+    sim.send({ type: 'ds:chat-answer', version: 1, conversationId: null, question: 'q', answer: 'a', blocked: false, creditsLow: { left: 'many', message: 'low' }, tables: [{ title: 't', columns: ['A'], rows: [], formats: [{ kind: 'currency' }] }] })
+    sim.send({ type: 'ds:error', version: 1, kind: 'invalid', code: 12 })
+    sim.limit({ code: 'EMBED_AI_RATE_LIMITED', message: 'Later.' })
+    sim.answer({ question: 'q2', answer: 'a2' })
+    sim.error('network')
+    expect(limits).toEqual([
+      { code: 'EMBED_AI_BUDGET_REACHED', scope: 'tenant', message: 'Used up.' },
+      { code: 'EMBED_AI_RATE_LIMITED', scope: null, message: 'Later.' },
+    ])
+    expect(answers).toEqual([
+      { question: 'q', answer: 'a', conversationId: null, blocked: false, followUps: [], answerIndex: null, tables: [{ title: 't', columns: ['A'], rows: [] }] },
+      { question: 'q2', answer: 'a2', conversationId: null, blocked: false, followUps: [], answerIndex: null },
+    ])
+    expect(errors).toEqual([{ kind: 'invalid' }, { kind: 'network' }])
+    for (const detail of limits as object[]) expect('left' in detail || 'resetsAt' in detail).toBe(false)
+    for (const detail of answers as object[]) expect('creditsLow' in detail).toBe(false)
+    for (const detail of errors as object[]) expect('code' in detail).toBe(false)
+  })
+
   it('ignores messages from another window or another origin', () => {
     const el = chat({ mode: 'inline' })
     const frame = frameOf(el)!
@@ -344,6 +386,19 @@ describe('<datasquares-embed>', () => {
     const sim = simulateEmbed(frameOf(el)!, { act: now, state: { pageId: 'p1', params: { region: 'West' } } })
     sim.ready()
     await expect(el.getState()).resolves.toEqual({ pageId: 'p1', params: { region: 'West' } })
+  })
+
+  it('0.5.1: ds-error carries the server\'s code when the embed gives one', () => {
+    const el = document.createElement('datasquares-embed')
+    el.setAttribute('base-url', BASE)
+    el.setAttribute('token-url', '/t')
+    document.body.append(el)
+    const errors = events(el, 'ds-error')
+    const sim = simulateEmbed(frameOf(el)!, { act: now })
+    sim.error('forbidden', { code: 'EMBED_TENANT_MISMATCH' })
+    sim.error('expired')
+    expect(errors).toEqual([{ kind: 'forbidden', code: 'EMBED_TENANT_MISMATCH' }, { kind: 'expired' }])
+    expect(el.error).toEqual({ kind: 'expired' })
   })
 
   it('takes no chat ready as its own', () => {

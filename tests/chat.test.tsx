@@ -10,9 +10,9 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createRef } from 'react'
 import { render, cleanup, screen, fireEvent, act } from '@testing-library/react'
 import { DataSquaresChat, type DataSquaresChatHandle } from '../src/DataSquaresChat.js'
-import { useDataSquaresChat } from '../src/use-chat.js'
+import { useDataSquaresChat, type UseDataSquaresChat } from '../src/use-chat.js'
 import { buildChatUrl } from '../src/urls.js'
-import { isEmbedOutMessage, type EmbedMenuItem } from '../src/protocol.js'
+import { isEmbedOutMessage, type ChatChart, type ChatTable, type EmbedMenuItem } from '../src/protocol.js'
 import { simulateChat } from '../src/testing.js'
 
 const BASE = 'https://app.datasquares.ai'
@@ -133,6 +133,201 @@ describe('0.5: a standalone AI data analyst', () => {
     expect(next.tables[0].columns).toHaveLength(12)
     expect(next.tables[0].rows).toHaveLength(200)
     expect(next.tables[0].truncated).toBe(true)
+  })
+})
+
+describe('0.5.1: what is left, credits running low, the formats, an error\'s code', () => {
+  const LIMIT = { type: 'ds:chat-limit', version: 1, code: 'EMBED_AI_BUDGET_REACHED', scope: 'tenant', message: 'Paused until 1 December.' }
+  const ANSWER = { type: 'ds:chat-answer', version: 1, conversationId: 'c-1', question: 'q', answer: 'a', blocked: false }
+  const LOW = { left: 480, message: "Your organization's AI credits are running low." }
+  const RESETS = '2026-11-30T18:30:00.000Z'
+
+  function mount(props: Partial<Parameters<typeof DataSquaresChat>[0]> = {}) {
+    render(<DataSquaresChat baseUrl={BASE} getToken={getToken} defaultMode="inline" {...props} />)
+    return simulateChat(frame())
+  }
+
+  it('onLimitReached hears left and resetsAt; a frame without them is heard as before', () => {
+    const onLimitReached = vi.fn()
+    const chat = mount({ onLimitReached })
+    chat.limit({ code: 'EMBED_AI_BUDGET_REACHED', scope: 'tenant', message: 'Paused until 1 December.', left: 0, resetsAt: RESETS })
+    expect(onLimitReached).toHaveBeenLastCalledWith({ code: 'EMBED_AI_BUDGET_REACHED', scope: 'tenant', message: 'Paused until 1 December.', left: 0, resetsAt: RESETS })
+    chat.limit({ code: 'EMBED_AI_BUDGET_REACHED', scope: 'tenant', message: 'Used up.', left: 0 })
+    expect(onLimitReached).toHaveBeenLastCalledWith({ code: 'EMBED_AI_BUDGET_REACHED', scope: 'tenant', message: 'Used up.', left: 0 })
+    chat.send(LIMIT)
+    const plain = onLimitReached.mock.lastCall![0]
+    expect(plain).toEqual({ code: 'EMBED_AI_BUDGET_REACHED', scope: 'tenant', message: 'Paused until 1 December.' })
+    expect('left' in plain || 'resetsAt' in plain).toBe(false)
+  })
+
+  it('a malformed left or resetsAt is dropped, field by field, and the limit still arrives', () => {
+    const onLimitReached = vi.fn()
+    const chat = mount({ onLimitReached })
+    const bad: Array<[unknown, unknown]> = [
+      [-1, 'tomorrow'],
+      [1.5, '2026-13-45T00:00:00Z'],
+      ['3', 42],
+      [Number.POSITIVE_INFINITY, '2026-12-01'],
+      [Number.NaN, '2026-12-01T00:00:00'],
+      [null, `${RESETS}${' '.repeat(50)}`],
+    ]
+    for (const [left, resetsAt] of bad) chat.send({ ...LIMIT, left, resetsAt })
+    expect(onLimitReached).toHaveBeenCalledTimes(bad.length)
+    for (const [got] of onLimitReached.mock.calls) expect(got).toEqual({ code: 'EMBED_AI_BUDGET_REACHED', scope: 'tenant', message: 'Paused until 1 December.' })
+    chat.send({ ...LIMIT, left: 'none', resetsAt: '2026-12-01T00:00:00+05:30' })
+    expect(onLimitReached).toHaveBeenLastCalledWith({ code: 'EMBED_AI_BUDGET_REACHED', scope: 'tenant', message: 'Paused until 1 December.', resetsAt: '2026-12-01T00:00:00+05:30' })
+    chat.send({ ...LIMIT, left: 7, resetsAt: {} })
+    expect(onLimitReached).toHaveBeenLastCalledWith({ code: 'EMBED_AI_BUDGET_REACHED', scope: 'tenant', message: 'Paused until 1 December.', left: 7 })
+  })
+
+  it('onAnswer hears creditsLow; a malformed one is dropped and the answer still arrives, charts and all', () => {
+    const onAnswer = vi.fn()
+    const chat = mount({ onAnswer })
+    chat.answer({ question: 'Who leads?', answer: 'North.', conversationId: 'c-1', creditsLow: LOW })
+    expect(onAnswer).toHaveBeenLastCalledWith({ question: 'Who leads?', answer: 'North.', conversationId: 'c-1', blocked: false, followUps: [], answerIndex: null, creditsLow: LOW })
+    const chart = { title: 'Revenue', kind: 'bar', labels: ['North'], series: [{ name: 'Revenue', values: [120] }] }
+    const bad = [
+      { left: -1, message: LOW.message },
+      { left: 2.5, message: LOW.message },
+      { left: '480', message: LOW.message },
+      { left: 480, message: '' },
+      { left: 480, message: '   ' },
+      { left: 480, message: 'x'.repeat(201) },
+      { left: 480 },
+      'low',
+      [480, LOW.message],
+      null,
+    ]
+    for (const creditsLow of bad) chat.send({ ...ANSWER, charts: [chart], creditsLow })
+    const heard = onAnswer.mock.calls.slice(1).map((c) => c[0])
+    expect(heard).toHaveLength(bad.length)
+    for (const got of heard) {
+      expect(got).toEqual({ question: 'q', answer: 'a', conversationId: 'c-1', blocked: false, followUps: [], answerIndex: null, charts: [chart] })
+      expect('creditsLow' in got).toBe(false)
+    }
+  })
+
+  it('keeps an answer\'s chart and table formats, each well-formed one, aligned with what is kept', () => {
+    const onAnswer = vi.fn()
+    const chat = mount({ onAnswer })
+    const chart: ChatChart = {
+      title: 'Revenue by month',
+      kind: 'line',
+      labels: ['2026-09-01', '2026-10-01'],
+      labelFormat: { kind: 'date', grain: 'month' },
+      series: [
+        { name: 'Revenue', values: [1200.5, 1300], format: { kind: 'currency', currency: 'INR', decimals: 2 } },
+        { name: 'Margin', values: [0.31, 0.29], format: { kind: 'percent', decimals: 1 } },
+        { name: 'Orders', values: [12, 14], format: { kind: 'number', decimals: 0 } },
+      ],
+    }
+    const table: ChatTable = {
+      title: 'Top customers',
+      columns: ['Customer', 'Revenue', 'Since'],
+      rows: [['Acme', 1200, '2024-01-01']],
+      formats: [null, { kind: 'currency', currency: 'EUR' }, { kind: 'date', grain: 'day' }],
+    }
+    chat.answer({ question: 'q', answer: 'a', charts: [chart], tables: [table] })
+    const got = onAnswer.mock.lastCall![0]
+    expect(got.charts).toEqual([chart])
+    expect(got.tables).toEqual([table])
+  })
+
+  it('drops a malformed format field by field, and the chart or table still arrives', () => {
+    const onAnswer = vi.fn()
+    const chat = mount({ onAnswer })
+    const series = (format: unknown) => ({ name: 's', values: [1], format })
+    chat.send({
+      ...ANSWER,
+      charts: [
+        {
+          title: 'Odd formats',
+          kind: 'bar',
+          labels: ['a'],
+          labelFormat: { kind: 'date', grain: 'fortnight' },
+          series: [
+            series({ kind: 'number', decimals: 99 }),
+            series({ kind: 'percent', decimals: -1 }),
+            series({ kind: 'currency', decimals: 2 }),
+            series({ kind: 'currency', currency: 'rupees' }),
+            series({ kind: 'currency', currency: 'usd', decimals: 1.5, symbol: '<b>$</b>' }),
+            series({ kind: 'colour' }),
+            series('currency'),
+          ],
+        },
+        { title: 'Bad label format', kind: 'pie', labels: ['a'], labelFormat: 'month', series: [{ name: 's', values: [1] }] },
+      ],
+      tables: [
+        // Shorter than its columns, an unknown and a broken entry: one a column, null where none is well-formed.
+        { title: 'Short', columns: ['A', 'B', 'C'], rows: [], formats: [{ kind: 'number' }, { kind: 'nope' }] },
+        // Longer than the 12 columns kept: cut with them.
+        { title: 'Wide', columns: Array.from({ length: 14 }, (_, i) => `c${i}`), rows: [], formats: Array.from({ length: 14 }, () => ({ kind: 'number', decimals: 2 })) },
+        { title: 'None good', columns: ['A'], rows: [], formats: [{ kind: 'x' }] },
+      ],
+    })
+    const got = onAnswer.mock.lastCall![0]
+    expect(got.charts[0]).toEqual({
+      title: 'Odd formats',
+      kind: 'bar',
+      labels: ['a'],
+      labelFormat: { kind: 'date' },
+      series: [
+        series({ kind: 'number' }),
+        series({ kind: 'percent' }),
+        { name: 's', values: [1] },
+        { name: 's', values: [1] },
+        series({ kind: 'currency', currency: 'USD' }),
+        { name: 's', values: [1] },
+        { name: 's', values: [1] },
+      ],
+    })
+    expect(got.charts[1]).toEqual({ title: 'Bad label format', kind: 'pie', labels: ['a'], series: [{ name: 's', values: [1] }] })
+    expect(got.tables[0].formats).toEqual([{ kind: 'number' }, null, null])
+    expect(got.tables[1].formats).toHaveLength(12)
+    expect(got.tables[1].truncated).toBe(true)
+    expect('formats' in got.tables[2]).toBe(false)
+    chat.send({ ...ANSWER, tables: [{ title: 'Not a list', columns: ['A'], rows: [], formats: { 0: { kind: 'number' } } }] })
+    expect(onAnswer.mock.lastCall![0].tables).toEqual([{ title: 'Not a list', columns: ['A'], rows: [] }])
+  })
+
+  it('the hook keeps them: limit with left and resetsAt, lastAnswer with creditsLow, error with its code', () => {
+    const seen: { chat?: UseDataSquaresChat } = {}
+    function Probe() {
+      const chat = useDataSquaresChat({ defaultMode: 'inline' })
+      seen.chat = chat
+      return <DataSquaresChat {...chat.bind} baseUrl={BASE} getToken={getToken} />
+    }
+    render(<Probe />)
+    const chat = simulateChat(frame())
+    chat.limit({ code: 'EMBED_AI_BUDGET_REACHED', scope: 'person', message: 'Paused.', left: 0, resetsAt: RESETS })
+    expect(seen.chat!.limit).toEqual({ code: 'EMBED_AI_BUDGET_REACHED', scope: 'person', message: 'Paused.', left: 0, resetsAt: RESETS })
+    chat.answer({ question: 'q', answer: 'a', creditsLow: LOW })
+    expect(seen.chat!.limit).toBeNull()
+    expect(seen.chat!.lastAnswer?.creditsLow).toEqual(LOW)
+    chat.error('forbidden', { code: 'EMBED_TENANT_MISMATCH' })
+    expect(seen.chat!.error).toEqual({ kind: 'forbidden', code: 'EMBED_TENANT_MISMATCH' })
+  })
+
+  it('onError hears the code when the chat gives one; a malformed one is dropped; none is as before', () => {
+    const onError = vi.fn()
+    const chat = mount({ onError })
+    chat.error('forbidden', { code: 'EMBED_ATTRIBUTES_REFUSED' })
+    expect(onError).toHaveBeenLastCalledWith({ kind: 'forbidden', code: 'EMBED_ATTRIBUTES_REFUSED' })
+    for (const code of [42, '', 'x'.repeat(65), '<img src=x>', 'EMBED TENANT', null, { a: 1 }]) {
+      chat.send({ type: 'ds:error', version: 1, kind: 'invalid', code })
+      const got = onError.mock.lastCall![0]
+      expect(got).toEqual({ kind: 'invalid' })
+      expect('code' in got).toBe(false)
+    }
+    chat.error('network')
+    expect(onError.mock.lastCall![0]).toEqual({ kind: 'network' })
+    expect('code' in onError.mock.lastCall![0]).toBe(false)
+  })
+
+  it('the guard passes a message whose new fields are malformed (they are dropped later, not the message)', () => {
+    expect(isEmbedOutMessage({ ...LIMIT, left: 'x', resetsAt: 5 })).toBe(true)
+    expect(isEmbedOutMessage({ ...ANSWER, creditsLow: 'low' })).toBe(true)
+    expect(isEmbedOutMessage({ type: 'ds:error', version: 1, kind: 'forbidden', code: 7 })).toBe(true)
   })
 })
 
