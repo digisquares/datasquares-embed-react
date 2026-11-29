@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.5.1
+
+### Added
+
+- What is left, and when it comes back: `onLimitReached` (and `ds-limit`'s
+  `detail`, and the hook's `limit`) carries `left` (whole credits left, 0 at a
+  stop) and, when a monthly amount will come back, `resetsAt` (an ISO 8601
+  instant), when the chat says them. README: AI credits: running low, and used
+  up.
+- Credits running low: `onAnswer` (and `ds-answer`, and the hook's
+  `lastAnswer`) carries `creditsLow: { left, message }` on each answer while
+  the person's organization is running low on AI credits (`ChatCreditsLow`).
+  The chat shows its own line once a session, with no figure; the figure is
+  yours to show beside your own way to buy more.
+- An answer's formats: a chart's series may carry `format` and the chart
+  `labelFormat`; a table may carry `formats`, one a column (`null`: as it is).
+  Each says how the chat wrote the values (a number, a percentage as a
+  fraction, an amount in a currency, a date by its period:
+  `ChatColumnFormat`, `ChatDateGrain`); the values stay raw.
+- An error's reason: `onError` (both components, the hooks' `error`, and
+  `ds-error` on both elements) carries `code` (`EMBED_TENANT_MISMATCH`,
+  `EMBED_ATTRIBUTES_REFUSED`, …) when DataSquares gives one.
+- `/testing`: `limit({ left, resetsAt })`, `answer({ creditsLow })` and
+  `error(kind, { code })` on the stand-ins.
+
+Every new field is optional and checked field by field: one that is not
+well-formed is left out and the rest of the event arrives. DataSquares sends
+them from 29–30 November 2026; with an earlier DataSquares the events are as in
+0.5.0. Protocol: still version 1.
+
 ## 0.5.0
 
 ### Added
