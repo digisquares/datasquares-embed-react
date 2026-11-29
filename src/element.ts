@@ -2,7 +2,7 @@
  * `<datasquares-chat>` and `<datasquares-embed>` — the DataSquares AI chat and embed for pages without React: plain
  * custom elements, with no framework and nothing to build. One script defines both:
  *
- *   <script type="module" src="https://unpkg.com/@digisquares/datasquares-react@0.5.0/dist/element.js"></script>
+ *   <script type="module" src="https://unpkg.com/@digisquares/datasquares-react@0.5.1/dist/element.js"></script>
  *   <datasquares-chat base-url="https://app.datasquares.ai" token-url="/analytics-token"></datasquares-chat>
  *
  * The same frames, protocol and rules as `<DataSquaresChat>` and `<DataSquaresEmbed>`: each person's signed token,
@@ -25,6 +25,8 @@ import {
   MAX_EMBED_TOKEN_CHARS,
   boundedChatCharts,
   boundedChatTables,
+  boundedCreditsLow,
+  chatLimitExtras,
   type ChatContext,
   type ChatMode,
   type EmbedFilter,
@@ -36,7 +38,7 @@ import {
 import { buildChatUrl, buildEmbedUrl, buildSessionEmbedUrl, embedOrigin, type EmbedFont, type EmbedMenuLayout } from './urls.js'
 import { DEFAULT_LOAD_TIMEOUT_MS, FrameChannel, type EmbedError, type EmbedStatus } from './frame-channel.js'
 
-export type { ChatChart, ChatContext, ChatMode, ChatTable, EmbedFilter, EmbedMenuItem, EmbedState } from './protocol.js'
+export type { ChatChart, ChatColumnFormat, ChatContext, ChatCreditsLow, ChatDateGrain, ChatMode, ChatTable, EmbedFilter, EmbedMenuItem, EmbedState } from './protocol.js'
 export type { EmbedError, EmbedStatus } from './frame-channel.js'
 
 /** A base to extend where custom elements exist; a stand-in class elsewhere, so importing on a server never throws. */
@@ -439,6 +441,7 @@ export class DataSquaresChatElement extends FrameElement {
       case 'ds:chat-answer': {
         const charts = boundedChatCharts(msg.charts)
         const tables = boundedChatTables(msg.tables)
+        const creditsLow = boundedCreditsLow(msg.creditsLow)
         this.emit('ds-answer', {
           question: msg.question,
           answer: msg.answer,
@@ -448,6 +451,7 @@ export class DataSquaresChatElement extends FrameElement {
           answerIndex: msg.answerIndex ?? null,
           ...(charts ? { charts } : {}),
           ...(tables ? { tables } : {}),
+          ...(creditsLow ? { creditsLow } : {}),
         })
         break
       }
@@ -464,7 +468,7 @@ export class DataSquaresChatElement extends FrameElement {
         this.emit('ds-conversation-change', { conversationId: msg.conversationId })
         break
       case 'ds:chat-limit':
-        this.emit('ds-limit', { code: msg.code, scope: msg.scope, message: msg.message })
+        this.emit('ds-limit', { code: msg.code, scope: msg.scope, message: msg.message, ...chatLimitExtras(msg) })
         break
       case 'ds:mode-request':
         if (msg.mode === 'minimized') {

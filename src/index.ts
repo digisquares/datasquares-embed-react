@@ -20,7 +20,10 @@ export {
 export type {
   AskCommand,
   ChatChart,
+  ChatColumnFormat,
   ChatContext,
+  ChatCreditsLow,
+  ChatDateGrain,
   ChatTable,
   ChatVisualSource,
   ChatFeedbackReason,

@@ -17,7 +17,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { EMBED_PROTOCOL_VERSION, MAX_EMBED_TOKEN_CHARS, isEmbedOutMessage, type EmbedInMessage, type EmbedOutMessage } from './protocol.js'
 import { DEV } from './dev.js'
 
-import { DEFAULT_LOAD_TIMEOUT_MS, type EmbedError, type EmbedHostErrorKind, type EmbedStatus } from './frame-channel.js'
+import { DEFAULT_LOAD_TIMEOUT_MS, embedErrorOf, type EmbedError, type EmbedHostErrorKind, type EmbedStatus } from './frame-channel.js'
 
 export { DEFAULT_LOAD_TIMEOUT_MS }
 export type { EmbedError, EmbedHostErrorKind, EmbedStatus }
@@ -140,7 +140,7 @@ export function useFrameBridge(o: FrameBridgeOptions) {
           setStatus('ready')
           break
         case 'ds:error':
-          reportError({ kind: msg.kind })
+          reportError(embedErrorOf(msg))
           break
         case 'ds:token-request': {
           const ask = opts.current.getToken

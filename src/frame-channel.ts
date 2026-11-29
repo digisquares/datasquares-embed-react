@@ -11,7 +11,7 @@
  *  - `ds:token-request` is answered with `getToken()`'s token (ds:token), at the exact origin; `ds:error` is an error;
  *    `ds:ready` is `ready`. Every message, these included, then reaches `onMessage`.
  */
-import { EMBED_PROTOCOL_VERSION, MAX_EMBED_TOKEN_CHARS, isEmbedOutMessage, type EmbedErrorKind, type EmbedInMessage, type EmbedOutMessage } from './protocol.js'
+import { EMBED_PROTOCOL_VERSION, MAX_EMBED_TOKEN_CHARS, boundedErrorCode, isEmbedOutMessage, type EmbedErrorKind, type EmbedInMessage, type EmbedOutMessage } from './protocol.js'
 import { DEV } from './dev.js'
 
 /**
@@ -22,11 +22,19 @@ export type EmbedHostErrorKind = EmbedErrorKind | 'timeout'
 
 /**
  * What `onError` hears. `cause` is set when your own `getToken` failed (it threw, or gave no usable token; `kind` is
- * then `invalid`) and on a `timeout` (an Error naming the likely reasons).
+ * then `invalid`) and on a `timeout` (an Error naming the likely reasons). `code` is the server's reason, when the embed
+ * gives one (`EMBED_TENANT_MISMATCH`, `EMBED_ATTRIBUTES_REFUSED`, …): for your logs and support, beside `kind`.
  */
 export interface EmbedError {
   kind: EmbedHostErrorKind
+  code?: string
   cause?: unknown
+}
+
+/** The error a `ds:error` is: its kind, and its code when well-formed. */
+export function embedErrorOf(msg: { kind: EmbedErrorKind; code?: unknown }): EmbedError {
+  const code = boundedErrorCode(msg.code)
+  return { kind: msg.kind, ...(code ? { code } : {}) }
 }
 
 /** `loading` until the embed has rendered (`ready`) or could not (`error`); a new `src` or `reload()` loads again. */
@@ -147,7 +155,7 @@ export class FrameChannel {
         this.setStatus('ready')
         break
       case 'ds:error':
-        this.report({ kind: msg.kind })
+        this.report(embedErrorOf(msg))
         break
       case 'ds:token-request':
         this.answerTokenRequest()

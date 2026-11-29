@@ -60,9 +60,15 @@ export interface UseDataSquaresChat {
   items: EmbedMenuItem[]
   /** The conversation shown (null: a new one, until its first answer). */
   conversationId: string | null
-  /** The latest finished answer (with the charts and tables it showed, when it showed any). */
+  /**
+   * The latest finished answer (with the charts and tables it showed, when it showed any, and `creditsLow` while the
+   * person's organization is running low on AI credits).
+   */
   lastAnswer: ChatAnswer | null
-  /** The latest budget or hourly limit that stopped a question (cleared by the next answer). */
+  /**
+   * The latest budget or hourly limit that stopped a question, with `left` and `resetsAt` when the chat says them
+   * (cleared by the next answer).
+   */
   limit: ChatLimit | null
   ask: (question: string) => void
   newConversation: () => void

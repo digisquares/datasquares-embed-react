@@ -77,6 +77,11 @@ export interface EmbedErrorMessage {
   type: 'ds:error'
   version: typeof EMBED_PROTOCOL_VERSION
   kind: EmbedErrorKind
+  /**
+   * The server's reason, when the embed gives it (`EMBED_TENANT_MISMATCH`, `EMBED_ATTRIBUTES_REFUSED`, …). The guard
+   * leaves it unchecked; `boundedErrorCode` keeps a well-formed one.
+   */
+  code?: string
 }
 
 export interface EmbedPageChangeMessage {
@@ -124,37 +129,65 @@ export interface EmbedTokenRequestMessage {
 /** Where an answer's chart or table was read from: a card of the app's content, or a result the analyst queried. */
 export type ChatVisualSource = 'card' | 'query'
 
+/** The periods a date column may be grouped by. */
+export type ChatDateGrain = 'day' | 'week' | 'month' | 'quarter' | 'year'
+
+/**
+ * How the chat wrote a column of an answer's chart or table (in the embed app's locale and currency), beside the raw
+ * values: a number or a percentage (a fraction: 0.31 is 31%) with its decimals, an amount in a currency (ISO 4217), or a
+ * date by the period it was grouped by (the value is text such as `2026-11-01`).
+ */
+export type ChatColumnFormat =
+  | { kind: 'number' | 'percent'; decimals?: number }
+  | { kind: 'currency'; currency: string; decimals?: number }
+  | { kind: 'date'; grain?: ChatDateGrain }
+
 /**
  * A chart an answer showed, as data: drawn from the server's own rows, never numbers the model wrote. `labels` are the
- * categories (or dates) along it; each series has one value a label (null: none). `item` is the dashboard or report it
- * was read from (a `card` source); `truncated`: there was more than it carries.
+ * categories (or dates) along it; each series has one value a label (null: none) and may say how the chat wrote them
+ * (`format`); `labelFormat`, how it wrote the labels when they are dates grouped by a period. `item` is the dashboard
+ * or report it was read from (a `card` source); `truncated`: there was more than it carries.
  */
 export interface ChatChart {
   title: string
   kind: 'bar' | 'line' | 'area' | 'pie'
   labels: string[]
-  series: Array<{ name: string; values: Array<number | null> }>
+  series: Array<{ name: string; values: Array<number | null>; format?: ChatColumnFormat }>
+  labelFormat?: ChatColumnFormat
   stacked?: boolean
   source?: ChatVisualSource
   item?: { id: string; name: string } | null
   truncated?: boolean
 }
 
-/** A table an answer showed, as data: its columns and rows, from the server's own rows. */
+/**
+ * A table an answer showed, as data: its columns and rows, from the server's own rows. `formats`: how the chat wrote
+ * each column, in the columns' order (null: as it is), present only when it says one.
+ */
 export interface ChatTable {
   title: string
   columns: string[]
   rows: Array<Array<string | number | boolean | null>>
+  formats?: Array<ChatColumnFormat | null>
   source?: ChatVisualSource
   item?: { id: string; name: string } | null
   truncated?: boolean
 }
 
 /**
+ * The person's organization is running low on AI credits: whole credits it has left (rounded down) and the chat's own
+ * line (which names no figure). Carried by each answer while it is low.
+ */
+export interface ChatCreditsLow {
+  left: number
+  message: string
+}
+
+/**
  * The chat's answer is finished, as kept (`blocked`: it was withheld), with the follow-up questions it offers and its
  * number in the conversation (null when it was not kept), as a rating names it. `charts` and `tables`: what it showed,
- * present only when it showed something. The guard leaves them unchecked; `boundedChatCharts` / `boundedChatTables`
- * keep their well-formed entries.
+ * present only when it showed something; `creditsLow`, when the person's organization is running low on AI credits. The
+ * guard leaves them unchecked; `boundedChatCharts` / `boundedChatTables` / `boundedCreditsLow` keep what is well-formed.
  */
 export interface EmbedChatAnswerMessage {
   type: 'ds:chat-answer'
@@ -167,6 +200,7 @@ export interface EmbedChatAnswerMessage {
   answerIndex?: number | null
   charts?: ChatChart[]
   tables?: ChatTable[]
+  creditsLow?: ChatCreditsLow
 }
 
 /** Why the person said an answer was not helpful. */
@@ -214,13 +248,19 @@ export interface EmbedConversationChangeMessage {
   conversationId: string | null
 }
 
-/** One of the embed app's monthly budgets or hourly limits stopped a question: the person's, or their organization's. */
+/**
+ * One of the embed app's monthly budgets or hourly limits stopped a question: the person's, or their organization's. A
+ * budget says what is left (`left`: whole credits, 0) and, when a monthly amount will come back, when (`resetsAt`: an
+ * ISO 8601 instant). The guard leaves those two unchecked; `chatLimitExtras` keeps them when well-formed.
+ */
 export interface EmbedChatLimitMessage {
   type: 'ds:chat-limit'
   version: typeof EMBED_PROTOCOL_VERSION
   code: 'EMBED_AI_BUDGET_REACHED' | 'EMBED_AI_RATE_LIMITED'
   scope: 'person' | 'tenant' | null
   message: string
+  left?: number
+  resetsAt?: string
 }
 
 /** How the chat is shown: filling a box of your page, as a floating panel, or over the whole window. */
@@ -405,6 +445,77 @@ const CHART_KINDS: ReadonlySet<unknown> = new Set(['bar', 'line', 'area', 'pie']
 
 const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 
+/** Whole and not negative, as credits are counted (a safe integer, so it is exact). */
+const isWholeCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
+
+/** The most decimals a format keeps (what every browser's Intl.NumberFormat takes). */
+const MAX_FORMAT_DECIMALS = 20
+
+const DATE_GRAINS: ReadonlySet<unknown> = new Set<ChatDateGrain>(['day', 'week', 'month', 'quarter', 'year'])
+
+/**
+ * A column format, from untrusted message data: its known fields only, each kept when well-formed (`decimals` a whole
+ * number from 0 to 20, a `grain` of the five). A currency format needs a three-letter code (written in capitals); one
+ * without, or an unknown `kind`, is no format (undefined).
+ */
+export function boundedColumnFormat(value: unknown): ChatColumnFormat | undefined {
+  if (!isRecord(value)) return undefined
+  const decimals = isWholeCount(value.decimals) && value.decimals <= MAX_FORMAT_DECIMALS ? { decimals: value.decimals } : {}
+  switch (value.kind) {
+    case 'number':
+    case 'percent':
+      return { kind: value.kind, ...decimals }
+    case 'currency':
+      if (typeof value.currency !== 'string' || !/^[A-Za-z]{3}$/.test(value.currency)) return undefined
+      return { kind: 'currency', currency: value.currency.toUpperCase(), ...decimals }
+    case 'date':
+      return { kind: 'date', ...(DATE_GRAINS.has(value.grain) ? { grain: value.grain as ChatDateGrain } : {}) }
+    default:
+      return undefined
+  }
+}
+
+/** A table's `formats`, one a column (null: none or not well-formed); undefined when not one is left. */
+function boundedFormats(value: unknown, columns: number): Array<ChatColumnFormat | null> | undefined {
+  if (!Array.isArray(value)) return undefined
+  const out = Array.from({ length: columns }, (_, i) => boundedColumnFormat(value[i]) ?? null)
+  return out.some((f) => f !== null) ? out : undefined
+}
+
+/** The longest running-low line kept (the chat's own is one short sentence). */
+const MAX_CREDITS_LOW_MESSAGE_CHARS = 200
+
+/**
+ * An answer's `creditsLow`, from untrusted message data: `left` whole credits (0 or more) and a line of 1 to 200
+ * characters; undefined when either is not so.
+ */
+export function boundedCreditsLow(value: unknown): ChatCreditsLow | undefined {
+  if (!isRecord(value) || !isWholeCount(value.left)) return undefined
+  const message = value.message
+  if (typeof message !== 'string' || !message.trim() || message.length > MAX_CREDITS_LOW_MESSAGE_CHARS) return undefined
+  return { left: value.left, message }
+}
+
+/** An ISO 8601 instant: a date, a time and a zone (`Z` or an offset), as the server writes `toISOString()`. */
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/
+
+/**
+ * A limit's `left` and `resetsAt`, from untrusted message data, each kept only when well-formed: `left` whole credits
+ * (0 or more); `resetsAt` an ISO 8601 instant that parses as a date.
+ */
+export function chatLimitExtras(msg: { left?: unknown; resetsAt?: unknown }): { left?: number; resetsAt?: string } {
+  const out: { left?: number; resetsAt?: string } = {}
+  if (isWholeCount(msg.left)) out.left = msg.left
+  const at = msg.resetsAt
+  if (typeof at === 'string' && at.length <= 40 && ISO_INSTANT.test(at) && Number.isFinite(Date.parse(at))) out.resetsAt = at
+  return out
+}
+
+/** A `ds:error`'s `code`, from untrusted message data: letters, digits and underscores, 1 to 64; undefined otherwise. */
+export function boundedErrorCode(value: unknown): string | undefined {
+  return typeof value === 'string' && /^[A-Za-z0-9_]{1,64}$/.test(value) ? value : undefined
+}
+
 /** The optional fields a chart and a table share, each kept only when well-formed. */
 function visualExtras(v: Record<string, unknown>): Pick<ChatTable, 'source' | 'item'> {
   const out: Pick<ChatTable, 'source' | 'item'> = {}
@@ -423,15 +534,18 @@ function boundedChart(c: unknown): ChatChart | null {
   for (const s of c.series) {
     if (!isRecord(s) || typeof s.name !== 'string' || !Array.isArray(s.values)) continue
     if (!s.values.every((v) => v === null || isFiniteNumber(v))) continue
-    series.push({ name: s.name, values: (s.values as Array<number | null>).slice(0, labels.length) })
+    const format = boundedColumnFormat(s.format)
+    series.push({ name: s.name, values: (s.values as Array<number | null>).slice(0, labels.length), ...(format ? { format } : {}) })
   }
   if (series.length === 0) return null
   const cut = labels.length < c.labels.length
+  const labelFormat = boundedColumnFormat(c.labelFormat)
   return {
     title: c.title,
     kind: c.kind as ChatChart['kind'],
     labels,
     series,
+    ...(labelFormat ? { labelFormat } : {}),
     ...(typeof c.stacked === 'boolean' ? { stacked: c.stacked } : {}),
     ...visualExtras(c),
     ...(cut ? { truncated: true } : typeof c.truncated === 'boolean' ? { truncated: c.truncated } : {}),
@@ -455,10 +569,12 @@ function boundedTable(t: unknown): ChatTable | null {
     }
     rows.push(r.slice(0, columns.length))
   }
+  const formats = boundedFormats(t.formats, columns.length)
   return {
     title: t.title,
     columns,
     rows,
+    ...(formats ? { formats } : {}),
     ...visualExtras(t),
     ...(cut ? { truncated: true } : typeof t.truncated === 'boolean' ? { truncated: t.truncated } : {}),
   }

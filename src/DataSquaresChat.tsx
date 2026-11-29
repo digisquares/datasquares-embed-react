@@ -29,7 +29,8 @@
  * ── What you hear ───────────────────────────────────────────────────────
  * Each answer (`onAnswer`, with the follow-ups it offers and the charts and tables it showed, as data), each rating (`onFeedback`: helpful or not, why, and the
  * person's note, which only you get), each follow-up or suggestion picked (`onFollowUp`), each conversation change and
- * each limit reached.
+ * each limit reached (with what is left and when it comes back, when the chat says), and the organization running low
+ * on AI credits (`creditsLow` on an answer).
  */
 import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import {
@@ -38,8 +39,11 @@ import {
   MAX_CHAT_QUESTION_CHARS,
   boundedChatCharts,
   boundedChatTables,
+  boundedCreditsLow,
+  chatLimitExtras,
   type ChatChart,
   type ChatContext,
+  type ChatCreditsLow,
   type ChatFeedbackReason,
   type ChatMode,
   type ChatTable,
@@ -51,7 +55,7 @@ import { buildChatUrl, embedOrigin as originOf, type EmbedFont } from './urls.js
 import { DEV, isInsecureRemote, warnOnce } from './dev.js'
 import { DEFAULT_LOAD_TIMEOUT_MS, useFrameBridge, type EmbedError, type EmbedStatus } from './frame-bridge.js'
 
-export type { ChatChart, ChatContext, ChatFeedbackReason, ChatMode, ChatTable, ChatVisualSource } from './protocol.js'
+export type { ChatChart, ChatColumnFormat, ChatContext, ChatCreditsLow, ChatDateGrain, ChatFeedbackReason, ChatMode, ChatTable, ChatVisualSource } from './protocol.js'
 
 /** What `onReady` hears: the menu the chat asks about (empty when it asks about one dashboard or report). */
 export interface ChatReadyInfo {
@@ -72,6 +76,11 @@ export interface ChatAnswer {
   charts?: ChatChart[]
   /** The tables it showed, as data (present only when it showed one). */
   tables?: ChatTable[]
+  /**
+   * The person's organization is running low on AI credits: whole credits left and the chat's line (present only then,
+   * on each answer while it is low). The chat shows its line once a session, with no figure: the figure is yours to show.
+   */
+  creditsLow?: ChatCreditsLow
 }
 
 /** The person rated an answer. */
@@ -115,6 +124,10 @@ export interface ChatLimit {
   code: 'EMBED_AI_BUDGET_REACHED' | 'EMBED_AI_RATE_LIMITED'
   scope: 'person' | 'tenant' | null
   message: string
+  /** A budget: whole credits left (0 at a stop). Absent on an hourly limit, and from a chat that does not say it. */
+  left?: number
+  /** A budget whose monthly amount comes back: when (an ISO 8601 instant). Absent when nothing comes back by itself. */
+  resetsAt?: string
 }
 
 export interface DataSquaresChatProps {
@@ -375,6 +388,7 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
         // What it showed, only its well-formed entries; the fields only when something is left.
         const charts = boundedChatCharts(msg.charts)
         const tables = boundedChatTables(msg.tables)
+        const creditsLow = boundedCreditsLow(msg.creditsLow)
         cb.onAnswer?.({
           question: msg.question,
           answer: msg.answer,
@@ -384,6 +398,7 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
           answerIndex: msg.answerIndex ?? null,
           ...(charts ? { charts } : {}),
           ...(tables ? { tables } : {}),
+          ...(creditsLow ? { creditsLow } : {}),
         })
         break
       }
@@ -400,7 +415,7 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
         cb.onConversationChange?.(msg.conversationId)
         break
       case 'ds:chat-limit':
-        cb.onLimitReached?.({ code: msg.code, scope: msg.scope, message: msg.message })
+        cb.onLimitReached?.({ code: msg.code, scope: msg.scope, message: msg.message, ...chatLimitExtras(msg) })
         break
       case 'ds:mode-request':
         if (msg.mode === 'minimized') {
