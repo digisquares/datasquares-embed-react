@@ -509,7 +509,7 @@ something.
     for (const chart of charts ?? []) {
       // { title, kind: 'bar' | 'line' | 'area' | 'pie', labels: ['North', 'South'],
       //   series: [{ name: 'Revenue', values: [120, 95], format?: { kind: 'currency', currency: 'INR', decimals: 2 } }],
-      //   labelFormat?, stacked?, source?, item?, truncated? }
+      //   labelFormat?, labelName?, seriesName?, valueName?, stacked?, source?, item?, truncated?, kept? }
       console.log(chart.title, chart.labels, chart.series)
     }
     for (const table of tables ?? []) {
@@ -539,7 +539,19 @@ embed app's locale and currency, so your page can write them the same way
 | `{ kind: 'date', grain? }` | A date grouped by `day`, `week`, `month`, `quarter` or `year`; the value is text such as `2026-11-01`. |
 
 A chart's series each may carry `format`; `labelFormat` is there when its
-labels are dates grouped by a period. A table's `formats` has one entry a
+labels are dates grouped by a period.
+
+From 0.5.2 a chart says which columns it draws. `labelName` is the column
+that names its labels. A chart split by a second grouping (one line or bar
+group for each value of it, such as *revenue by month and category*: one line
+for each category) also carries `seriesName`, that grouping (`Category`), and
+`valueName`, the number every series draws (`Revenue`); each series' `name`
+is one of the grouping's values (`Electronics`), and when there are more than
+eight, the rest may be summed as one series named `All others (N)`. Read the
+columns by these names: a heading is written in the person's words and may
+change (`Revenue`, `Average order value`), so never match a column by its
+heading's words. `kept: 'latest'` says a time axis that was cut kept its
+latest points. A table's `formats` has one entry a
 column, in the columns' order (`null`: as it is), and is there only when it
 names one. The SDK keeps only well-formed formats (a known `kind`, `decimals`
 a whole number from 0 to 20, a three-letter currency) and keeps the chart or
@@ -597,7 +609,7 @@ The same chat and embed as plain custom elements, for any page: no framework,
 nothing to build. One script defines both:
 
 ```html
-<script type="module" src="https://unpkg.com/@digisquares/datasquares-react@0.5.1/dist/element.js"></script>
+<script type="module" src="https://unpkg.com/@digisquares/datasquares-react@0.5.2/dist/element.js"></script>
 
 <datasquares-embed id="board" base-url="https://app.datasquares.ai" token-url="/analytics-token" menu="tabs"></datasquares-embed>
 

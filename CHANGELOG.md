@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.2
+
+### Added
+
+- A chart's columns by name: `onAnswer` (and `ds-answer`, and the hook's
+  `lastAnswer`) keeps a chart's `labelName` (the column that names its
+  labels) and, for a chart split by a second grouping (one series for each of
+  its values), `seriesName` (that grouping) and `valueName` (the number every
+  series draws). Read the columns by these names rather than by a heading's
+  words: headings are written in the person's words. README: An answer's charts
+  and tables.
+- `kept: 'latest'` on a chart whose time axis was cut and kept its latest
+  points.
+
+Each is optional and checked field by field: a name that is not text of 1 to
+255 characters, or a `kept` other than `'latest'`, is left out and the rest of
+the chart arrives. Version 0.5.1 left these fields out.
+
 ## 0.5.1
 
 ### Added

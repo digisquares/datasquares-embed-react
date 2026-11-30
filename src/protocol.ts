@@ -147,6 +147,11 @@ export type ChatColumnFormat =
  * categories (or dates) along it; each series has one value a label (null: none) and may say how the chat wrote them
  * (`format`); `labelFormat`, how it wrote the labels when they are dates grouped by a period. `item` is the dashboard
  * or report it was read from (a `card` source); `truncated`: there was more than it carries.
+ *
+ * `labelName` is the column that names the labels. A chart split by a second grouping (one series for each value of
+ * it, such as one line for each category) also says that grouping (`seriesName`) and the number every series draws
+ * (`valueName`); its series' names are that grouping's values. Read the columns by these names, never by matching a
+ * heading's words. `kept: 'latest'`: a time axis that was cut kept its latest points.
  */
 export interface ChatChart {
   title: string
@@ -154,10 +159,14 @@ export interface ChatChart {
   labels: string[]
   series: Array<{ name: string; values: Array<number | null>; format?: ChatColumnFormat }>
   labelFormat?: ChatColumnFormat
+  labelName?: string
+  seriesName?: string
+  valueName?: string
   stacked?: boolean
   source?: ChatVisualSource
   item?: { id: string; name: string } | null
   truncated?: boolean
+  kept?: 'latest'
 }
 
 /**
@@ -525,6 +534,19 @@ function visualExtras(v: Record<string, unknown>): Pick<ChatTable, 'source' | 'i
   return out
 }
 
+/** The longest column name kept (the chat's own are a heading's length). */
+const MAX_COLUMN_NAME_CHARS = 255
+
+/** A chart's `labelName`, `seriesName` and `valueName`, each kept when it is text of 1 to 255 characters. */
+function chartNames(c: Record<string, unknown>): Pick<ChatChart, 'labelName' | 'seriesName' | 'valueName'> {
+  const out: Pick<ChatChart, 'labelName' | 'seriesName' | 'valueName'> = {}
+  for (const key of ['labelName', 'seriesName', 'valueName'] as const) {
+    const v = c[key]
+    if (typeof v === 'string' && v.length > 0 && v.length <= MAX_COLUMN_NAME_CHARS) out[key] = v
+  }
+  return out
+}
+
 function boundedChart(c: unknown): ChatChart | null {
   if (!isRecord(c) || typeof c.title !== 'string' || !CHART_KINDS.has(c.kind)) return null
   if (!Array.isArray(c.labels) || c.labels.length === 0 || !c.labels.every((l) => typeof l === 'string')) return null
@@ -546,9 +568,11 @@ function boundedChart(c: unknown): ChatChart | null {
     labels,
     series,
     ...(labelFormat ? { labelFormat } : {}),
+    ...chartNames(c),
     ...(typeof c.stacked === 'boolean' ? { stacked: c.stacked } : {}),
     ...visualExtras(c),
     ...(cut ? { truncated: true } : typeof c.truncated === 'boolean' ? { truncated: c.truncated } : {}),
+    ...(c.kept === 'latest' ? { kept: 'latest' as const } : {}),
   }
 }
 

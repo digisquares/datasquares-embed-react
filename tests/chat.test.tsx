@@ -233,6 +233,35 @@ describe('0.5.1: what is left, credits running low, the formats, an error\'s cod
     expect(got.tables).toEqual([table])
   })
 
+  it('keeps a split chart\'s column names and a time axis that kept its latest points; drops a malformed one', () => {
+    const onAnswer = vi.fn()
+    const chat = mount({ onAnswer })
+    const chart: ChatChart = {
+      title: 'Revenue by month and category',
+      kind: 'line',
+      labels: ['2026-09-01', '2026-10-01'],
+      labelFormat: { kind: 'date', grain: 'month' },
+      labelName: 'Order date (month)',
+      seriesName: 'Category',
+      valueName: 'Revenue',
+      series: [
+        { name: 'Electronics', values: [1200, 1300], format: { kind: 'currency', currency: 'INR' } },
+        { name: 'All others (5)', values: [400, 380], format: { kind: 'currency', currency: 'INR' } },
+      ],
+      truncated: true,
+      kept: 'latest',
+    }
+    chat.answer({ question: 'q', answer: 'a', charts: [chart] })
+    expect(onAnswer.mock.lastCall![0].charts).toEqual([chart])
+    chat.send({ ...ANSWER, charts: [{ ...chart, labelName: 42, seriesName: '', valueName: 'x'.repeat(256), kept: 'first' }] })
+    const got = onAnswer.mock.lastCall![0].charts[0]
+    expect(got).not.toHaveProperty('labelName')
+    expect(got).not.toHaveProperty('seriesName')
+    expect(got).not.toHaveProperty('valueName')
+    expect(got).not.toHaveProperty('kept')
+    expect(got.series).toEqual(chart.series)
+  })
+
   it('drops a malformed format field by field, and the chart or table still arrives', () => {
     const onAnswer = vi.fn()
     const chat = mount({ onAnswer })
