@@ -1,5 +1,58 @@
 # Changelog
 
+## 0.6.0
+
+### Added
+
+- The chat's views. A view is where the chat sits and how it is laid out:
+  - `mode="docked"`: a full-height panel on the right or left edge of the
+    window (`dockSide`, `dockWidth`, default 420 px), under your top bar
+    (`dockTop`: its height in px, or the bar itself, a CSS selector, the element
+    or a ref, whose bottom edge it follows), with your page usable beside it;
+    the whole width under the bar on a phone. The chat's Close folds it
+    (`onOpenChange(false)`).
+  - `layout="split"`: the conversation on the left and the result canvas on the
+    right (the latest chart or table large, an earlier one when its card is
+    chosen, shown as its chart or its numbers). Where the chat is narrower than
+    about 830 px it shows the conversation alone, and splits again when there
+    is room.
+  - Three named views: `side` (docked), `fullscreen`, `split` (full screen,
+    split). `views` lists those the person may pick in one switch in the
+    chat's heading; `view` / `defaultView`, `onViewChange` and `setView()`
+    are yours. `layout` / `defaultLayout` / `onLayoutChange` for a place of
+    your own (a wide inline box).
+  - `launcher={false}`: none of our launchers shows for a folded panel or dock;
+    your page opens it from its own button, and focus goes back there when it
+    folds.
+- `<datasquares-chat>`: the same as attributes (`mode="docked"`, `layout`,
+  `view`, `views`, `dock-side`, `dock-width`, `dock-top`, `launcher="false"`),
+  properties (`layout`, `view`, `views`), a method (`setView`) and events
+  (`ds-view-change`, `ds-layout-change`; cancelable when the person switched in
+  the chat).
+- The hook keeps `layout` and `view`, takes `defaultLayout` and `defaultView`,
+  and has `setView()`. `simulateChat()` has `requestView()` and `mode` (the
+  latest place, layout and views the chat was told).
+- Protocol (additive, version 1): `ds:set-mode` may carry `place: 'docked'`,
+  `exitPlace: 'docked'`, `layout: 'split'` and `views`, each only when it says
+  something; a dock is told `mode: 'panel'`, so a chat page that predates 0.6
+  draws a Minimize that closes it. The chat sends `ds:view-request` for a view
+  the person picked (heard only for a view in `views`), and `ds:mode-request`
+  may ask for `docked` (full screen's way back).
+
+### Changed
+
+- `ChatMode` has a fourth value, `docked`.
+- Full screen goes back to the place and the layout it was entered from; a chat
+  that starts in full screen goes back to the side panel when `views` has it.
+- The frame is drawn on the render that first shows a panel or a dock, so focus
+  goes into the chat as it opens.
+
+### Fixed
+
+- `<datasquares-chat>`'s launcher had its own display rule, which beat the
+  `hidden` attribute: it showed in every mode, over an inline or full-screen
+  chat and over an open panel.
+
 ## 0.5.2
 
 ### Added

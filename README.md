@@ -334,19 +334,87 @@ import { DataSquaresChat } from '@digisquares/datasquares-react'
 />
 ```
 
-It shows three ways, switchable at any time on the same frame (a conversation
+It sits four ways, switchable at any time on the same frame (a conversation
 carries on across a switch):
 
 | `mode` | |
 |---|---|
 | `panel` (default) | A launcher button in a corner (`position`, `launcherLabel`, your `primaryColor`) opens a floating panel (`panelWidth` × `panelHeight`); on a phone-narrow window, a sheet from the bottom. The chat's Minimize folds it back. |
+| `docked` (0.6) | A full-height panel on the right or left edge of the window (`dockSide`, `dockWidth`, default 420 px), under your top bar (`dockTop`), with your page usable beside it; on a phone it takes the whole width under the bar. The chat's Close folds it. |
 | `inline` | It fills a box of your page (`height`). |
-| `fullscreen` | It covers the window; the chat's Exit and Esc go back to the mode it came from. |
+| `fullscreen` | It covers the window; the chat's Exit and Esc go back to where it came from. |
 
 Pass `mode` and `open` to control them (with `onModeChange` and
 `onOpenChange`, which also hear the person's own switches in the chat), or
-`defaultMode` and `defaultOpen`. In `panel` mode the frame loads when the panel
-first opens.
+`defaultMode` and `defaultOpen`. In `panel` and `docked` mode the frame loads
+when the chat first opens.
+
+### Views: side panel, full screen, split (0.6)
+
+A view is where the chat sits and how it is laid out. The chat lays itself out
+two ways (`layout`): the conversation alone, or `split`, the conversation on the
+left and the **result canvas** on the right, as in DataSquares' own Split view:
+the latest chart or table large, an earlier one when its card in the
+conversation is chosen, shown as its chart or as its numbers. Split needs room:
+where the chat is narrower than about 830 px it shows the conversation alone,
+and splits again when there is room, so a wide inline box or a wide dock may be
+split too. Three named views pair a place with a layout:
+
+| `view` | Where | How |
+|---|---|---|
+| `side` | `docked` | the conversation |
+| `fullscreen` | `fullscreen` | the conversation |
+| `split` | `fullscreen` | the conversation beside the result canvas |
+
+`views` lists the views the person may pick: the chat's heading then has one
+switch with those views (and no other Full screen control). On a phone the
+switch leaves `split` out. Pass `view` (controlled, with `onViewChange`) or
+`defaultView`, and keep what `onViewChange` hears to open the chat the same way
+next time. `setView()` shows any of the three, whether or not the person may
+pick it. Full screen's Exit and Esc go back to the view it came from (a chat
+that starts in full screen goes back to the side panel when `views` has it).
+
+```tsx
+function Analyst() {
+  const [open, setOpen] = useState(false)
+  const [view, setView] = useState<ChatView>(() => (localStorage.getItem('analyst-view') as ChatView) ?? 'side')
+  return (
+    <>
+      <button onClick={() => setOpen((o) => !o)}>Ask the analyst</button>
+      <DataSquaresChat
+        baseUrl="https://app.datasquares.ai"
+        getToken={getToken}
+        views={['side', 'fullscreen', 'split']}
+        view={view}
+        onViewChange={(next) => {
+          if (!next) return
+          setView(next)
+          localStorage.setItem('analyst-view', next)
+        }}
+        open={open}
+        onOpenChange={setOpen}
+        launcher={false}            // your button above is the way in
+        dockTop="#app-bar"          // sits under your top bar, which stays in reach
+        dockWidth={460}
+      />
+    </>
+  )
+}
+```
+
+| Prop | |
+|---|---|
+| `views` | The views the person may pick in the chat's heading, in order. Not set: no switch, and the chat's own Full screen control as in 0.5. `[]`: neither. |
+| `view`, `defaultView`, `onViewChange` | The view shown (controlled), the first one, and each change (`null`: an inline box or a panel). A `view` wins over `mode` and `layout`. |
+| `layout`, `defaultLayout`, `onLayoutChange` | `conversation` (default) or `split`, for a place of your own (a wide inline box: `mode="inline" layout="split"`). |
+| `dockSide`, `dockWidth`, `dockTop` | A dock's edge (default `position`'s side, else right), its width in px (default 420), and what it sits under: your top bar's height in px, or the bar itself (a CSS selector, the element, or a ref), whose bottom edge it follows as the page moves. |
+| `launcher` | `false`: none of our launchers shows for a folded panel or dock; open it from your own button (`open`, `setOpen()`). Focus goes back to your button when it folds. |
+
+Customers' apps see no SQL and no Save to dashboard on the canvas; a chat for
+people of your own company offers *Add to dashboard* there where the embed app
+allows it, as it does under each answer. A chat page that predates 0.6 ignores
+the new fields: a dock shows as a panel would (its Minimize closes the dock),
+and there is no switch.
 
 | Prop | |
 |---|---|
@@ -369,7 +437,8 @@ first opens.
 | `onConversationChange` | another conversation shows (a new one: `null` until its first answer) |
 | `onLimitReached` | a monthly budget or an hourly limit stopped a question: `{ code, scope, message, left?, resetsAt? }` (`scope`: `person` or `tenant`; `left`: whole credits left, 0; `resetsAt`: when a monthly amount comes back, [below](#ai-credits-running-low-and-used-up)); the chat says so in its own words |
 | `onError` | it could not start (`forbidden` includes a token without Ask AI), never spoke (`timeout`), or `getToken` failed; `code`, when the chat gives one, is the server's reason |
-| `onStatusChange`, `onModeChange`, `onOpenChange` | the status, the mode, the panel opened or folded |
+| `onStatusChange`, `onModeChange`, `onOpenChange` | the status, the mode, the panel or dock opened or folded (the chat's Minimize or Close) |
+| `onViewChange`, `onLayoutChange` | the view, the layout ([above](#views-side-panel-full-screen-split-06)) |
 
 ```tsx
 const chat = useRef<DataSquaresChatHandle>(null)
@@ -377,6 +446,7 @@ chat.current?.ask('Why did margin drop?')   // a folded panel opens; waits until
 chat.current?.newConversation()
 chat.current?.openConversation(id)
 chat.current?.setMode('fullscreen')
+chat.current?.setView('split')
 chat.current?.setOpen(false)
 chat.current?.setContext({ itemId, filters })
 chat.current?.reload()
@@ -636,7 +706,10 @@ goes in an address.
 |---|---|
 | `base-url` | Your DataSquares app URL (required). |
 | `token-url` | Your token route (or the `getToken` property). |
-| `mode`, `open` | `panel` (default), `inline` or `fullscreen`; `open` opens a panel. The element updates them when the person switches in the chat. |
+| `mode`, `open` | `panel` (default), `inline`, `docked` or `fullscreen`; `open` opens a panel or a dock. The element updates them when the person switches in the chat. |
+| `view`, `views`, `layout` | The view shown (`side`, `fullscreen`, `split`), the views the person may pick (`views="side fullscreen split"`; empty: none), and `conversation` or `split` for a place of your own. |
+| `dock-side`, `dock-width`, `dock-top` | A dock's edge, width (px), and what it sits under: px, or a CSS selector of your top bar (`dock-top="#app-bar"`). |
+| `launcher` | `launcher="false"`: your page draws its own launcher. |
 | `follows` | The id of a `<datasquares-embed>` on the page: the menu item it shows and the filters the person sets become the chat's context. |
 | `chat-title`, `greeting`, `placeholder` | The chat's heading, what it says first, the question field's placeholder (`title` is HTML's own tooltip attribute, so the heading is `chat-title`). |
 | `suggestions` | A JSON array of questions, or one question a line (up to four). |
@@ -646,18 +719,37 @@ goes in an address.
 | `launcher-label`, `position`, `panel-width`, `panel-height`, `height`, `z-index`, `load-timeout`, `frame-title` | As the React props. |
 
 Methods: `ask(question)`, `newConversation()`, `openConversation(id)`,
-`setMode(mode)`, `setOpen(open)`, `setContext(context)` (or set the `context`
+`setMode(mode)`, `setView(view)`, `setOpen(open)`, `setContext(context)` (or set the `context`
 property), `reload()`. Properties: `status`, `error`.
 
 Events (each a bubbling `CustomEvent` whose `detail` is what the React callback
 gets): `ds-ready`, `ds-answer`, `ds-feedback`, `ds-saved`, `ds-follow-up`,
-`ds-conversation-change`, `ds-limit`, `ds-mode-change`, `ds-open-change`,
+`ds-conversation-change`, `ds-limit`, `ds-mode-change`, `ds-view-change`,
+`ds-layout-change`, `ds-open-change`,
 `ds-error`, `ds-status-change`. `ds-answer`'s `detail` carries `charts` and
 `tables` (with their formats) when the answer showed any, and `creditsLow`
 while the organization is running low on AI credits; `ds-limit`'s carries
 `left` and `resetsAt`, and `ds-error`'s `code`, when the chat gives them
 ([above](#ai-credits-running-low-and-used-up)). A `ds-mode-change` the person
-started in the chat is cancelable: `preventDefault()` keeps the mode you chose.
+started in the chat is cancelable: `preventDefault()` keeps the mode you chose
+(so are `ds-view-change` and `ds-layout-change`).
+
+```html
+<datasquares-chat
+  base-url="https://app.datasquares.ai"
+  token-url="/analytics-token"
+  view="side"
+  views="side fullscreen split"
+  dock-top="#app-bar"
+  dock-width="460"
+  launcher="false"
+></datasquares-chat>
+<script type="module">
+  const chat = document.querySelector('datasquares-chat')
+  document.querySelector('#ask').addEventListener('click', () => chat.setOpen(!chat.open))
+  chat.addEventListener('ds-view-change', (e) => e.detail.view && localStorage.setItem('analyst-view', e.detail.view))
+</script>
+```
 
 ```js
 const chat = document.querySelector('datasquares-chat')
@@ -737,6 +829,13 @@ It has `ready` (`ready({ items, item })` speaks as a menu), `itemChange`,
 `resize`, `error` (`error(kind, { code })`), `pageChange`, `pointClick`, `filterChange`, `requestToken`,
 `setState` and `send`, and `commands` and `tokens` to assert on. After `reload()` (a new iframe), call `simulateEmbed` again. Never import it
 in application code: it replaces the frame's window.
+
+## Upgrading from 0.5
+
+Nothing to change: a page that uses no 0.6 prop or attribute sends the chat what
+0.5 sent. `ChatMode` now has a fourth value, `docked`: a `switch` over it in your
+TypeScript that names every mode needs a case for it. A chat page that predates
+0.6 shows a dock as a panel (its Minimize closes the dock) and no view switch.
 
 ## Upgrading from 0.3
 
