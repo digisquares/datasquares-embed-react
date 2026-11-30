@@ -260,6 +260,22 @@ describe('the named views', () => {
     expect(document.body.style.overflow).toBe('')
   })
 
+  it('opened straight in split or full screen, it goes back to the dock when the person may pick the side panel', () => {
+    const onViewChange = vi.fn()
+    render(<DataSquaresChat baseUrl={BASE} getToken={getToken} defaultView="split" views={ALL} onViewChange={onViewChange} />)
+    const chat = simulateChat(frame())
+    chat.ready()
+    expect(chat.mode).toEqual({ type: 'ds:set-mode', version: 1, mode: 'fullscreen', exitTo: 'panel', exitPlace: 'docked', layout: 'split', views: ALL })
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(onViewChange).toHaveBeenLastCalledWith('side')
+    expect(box().getAttribute('data-ds-chat-mode')).toBe('docked')
+    cleanup()
+    render(<DataSquaresChat baseUrl={BASE} getToken={getToken} defaultView="fullscreen" views={['fullscreen', 'split']} />)
+    const other = simulateChat(frame())
+    other.ready()
+    expect(other.mode).toEqual({ type: 'ds:set-mode', version: 1, mode: 'fullscreen', exitTo: 'panel', views: ['fullscreen', 'split'] })
+  })
+
   it('a view the host does not allow is ignored, as is any view when the host lists none', () => {
     const onViewChange = vi.fn()
     const { rerender } = render(<DataSquaresChat baseUrl={BASE} getToken={getToken} defaultView="side" defaultOpen views={['side', 'fullscreen']} onViewChange={onViewChange} />)

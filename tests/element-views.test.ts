@@ -135,6 +135,17 @@ describe('<datasquares-chat> views', () => {
     expect(document.body.style.overflow).toBe('')
   })
 
+  it('opened straight in split, it goes back to the dock when the side panel is allowed', () => {
+    const el = chat({ view: 'split', views: 'side split' })
+    expect(el.mode).toBe('fullscreen')
+    const sim = simulateChat(frameOf(el)!)
+    sim.ready()
+    expect(sim.mode).toEqual({ type: 'ds:set-mode', version: 1, mode: 'fullscreen', exitTo: 'panel', exitPlace: 'docked', layout: 'split', views: ['side', 'split'] })
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    expect(el.view).toBe('side')
+    expect(el.open).toBe(true)
+  })
+
   it('a page that cancels ds-view-change keeps the view; a view not allowed is ignored', () => {
     const el = chat({ view: 'side', views: 'side,fullscreen', open: '' })
     const sim = simulateChat(frameOf(el)!)
@@ -169,6 +180,12 @@ describe('<datasquares-chat> views', () => {
     sim.ready()
     expect(sim.mode).toEqual({ type: 'ds:set-mode', version: 1, mode: 'inline', layout: 'split', views: [] })
     expect(el.view).toBe('split')
+  })
+
+  it('a hidden launcher is not drawn: its own display rule gives way to [hidden] (it showed in every mode before 0.6)', () => {
+    const el = chat({ mode: 'inline' })
+    expect(launcherOf(el).hidden).toBe(true)
+    expect(el.shadowRoot!.querySelector('style')!.textContent).toContain('.launcher[hidden]{display:none}')
   })
 
   it('a page with no 0.6 attribute: the chat hears what it heard in 0.5', () => {

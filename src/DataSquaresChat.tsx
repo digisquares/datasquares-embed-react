@@ -70,7 +70,7 @@ import {
 import { buildChatUrl, embedOrigin as originOf, type EmbedFont } from './urls.js'
 import { DEV, isInsecureRemote, warnOnce } from './dev.js'
 import { DEFAULT_LOAD_TIMEOUT_MS, useFrameBridge, type EmbedError, type EmbedStatus } from './frame-bridge.js'
-import { DEFAULT_DOCK_WIDTH, dockStyle, requestedPlace, setModeCommand, watchDockTop, type ChatPlaceBefore } from './chat-views.js'
+import { DEFAULT_DOCK_WIDTH, dockStyle, requestedPlace, setModeCommand, startedFullScreenBack, watchDockTop, type ChatPlaceBefore } from './chat-views.js'
 
 export type { ChatChart, ChatColumnFormat, ChatContext, ChatCreditsLow, ChatDateGrain, ChatFeedbackReason, ChatLayout, ChatMode, ChatTable, ChatView, ChatVisualSource } from './protocol.js'
 
@@ -435,7 +435,7 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
   // Full screen's way back: the place and layout it was entered from, whoever switched (the person, or a host
   // controlling `mode`).
   const [before, setBefore] = useState<ChatPlaceBefore>(
-    first.mode !== 'fullscreen' ? { mode: first.mode, layout: first.layout } : { mode: defaultMode === 'inline' || defaultMode === 'docked' ? defaultMode : 'panel', layout: 'conversation' },
+    first.mode !== 'fullscreen' ? { mode: first.mode, layout: first.layout } : { mode: startedFullScreenBack(defaultMode, props.views), layout: 'conversation' },
   )
   useEffect(() => {
     if (mode !== 'fullscreen') setBefore((b) => (b.mode === mode && b.layout === layout ? b : { mode, layout }))

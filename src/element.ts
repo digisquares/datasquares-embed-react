@@ -43,7 +43,7 @@ import {
 } from './protocol.js'
 import { buildChatUrl, buildEmbedUrl, buildSessionEmbedUrl, embedOrigin, type EmbedFont, type EmbedMenuLayout } from './urls.js'
 import { DEFAULT_LOAD_TIMEOUT_MS, FrameChannel, type EmbedError, type EmbedStatus } from './frame-channel.js'
-import { DEFAULT_DOCK_WIDTH, dockStyle, dockTopOf, requestedPlace, setModeCommand, watchDockTop, type ChatPlaceBefore } from './chat-views.js'
+import { DEFAULT_DOCK_WIDTH, dockStyle, dockTopOf, requestedPlace, setModeCommand, startedFullScreenBack, watchDockTop, type ChatPlaceBefore } from './chat-views.js'
 
 export type { ChatChart, ChatColumnFormat, ChatContext, ChatCreditsLow, ChatDateGrain, ChatLayout, ChatMode, ChatTable, ChatView, EmbedFilter, EmbedMenuItem, EmbedState } from './protocol.js'
 export type { EmbedError, EmbedStatus } from './frame-channel.js'
@@ -323,7 +323,7 @@ export class DataSquaresChatElement extends FrameElement {
     this.root.innerHTML =
       '<style>:host{display:block}:host([hidden]){display:none}.launcher{position:fixed;bottom:20px;display:inline-flex;align-items:center;gap:8px;' +
       'padding:10px 16px;min-height:44px;border:0;border-radius:999px;color:#fff;font:500 14px/1.2 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;' +
-      'box-shadow:0 12px 40px rgba(0,0,0,.18),0 2px 8px rgba(0,0,0,.08);cursor:pointer}.launcher:focus-visible{outline:2px solid #fff;outline-offset:-4px}</style>'
+      'box-shadow:0 12px 40px rgba(0,0,0,.18),0 2px 8px rgba(0,0,0,.08);cursor:pointer}.launcher:focus-visible{outline:2px solid #fff;outline-offset:-4px}.launcher[hidden]{display:none}</style>'
     this.launcher = document.createElement('button')
     this.launcher.type = 'button'
     this.launcher.className = 'launcher'
@@ -412,7 +412,7 @@ export class DataSquaresChatElement extends FrameElement {
     const view = this.getAttribute('view')
     if (isChatView(view)) this.applyPlace(CHAT_VIEWS[view], false)
     const mode = this.mode
-    this.backTo = mode === 'fullscreen' ? { mode: 'panel', layout: 'conversation' } : { mode, layout: this.layout }
+    this.backTo = mode === 'fullscreen' ? { mode: startedFullScreenBack(undefined, this.views), layout: 'conversation' } : { mode, layout: this.layout }
     this.wasOpen = this.open
     this.follow()
     this.draw()

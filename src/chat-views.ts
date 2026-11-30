@@ -38,6 +38,15 @@ export function requestedPlace(requested: Exclude<ChatMode, 'fullscreen'>, curre
   return { mode: requested, layout: 'conversation' }
 }
 
+/**
+ * Where a chat that starts in full screen goes back to: the place you named first (`defaultMode`, inline or docked),
+ * else the dock when the person may pick the side panel, else a panel.
+ */
+export function startedFullScreenBack(defaultMode: ChatMode | undefined, views: readonly ChatView[] | undefined): ChatPlaceBefore['mode'] {
+  if (defaultMode === 'inline' || defaultMode === 'docked') return defaultMode
+  return views?.includes('side') ? 'docked' : 'panel'
+}
+
 /** The dock's edge and width, and what it sits under. */
 export interface DockOptions {
   side: 'left' | 'right'
