@@ -3,7 +3,7 @@ export type { DataSquaresEmbedProps, DataSquaresEmbedHandle, EmbedError, EmbedHo
 export { useDataSquaresEmbed } from './use-embed.js'
 export type { UseDataSquaresEmbed, DataSquaresEmbedBinding } from './use-embed.js'
 export { DataSquaresChat } from './DataSquaresChat.js'
-export type { DataSquaresChatProps, DataSquaresChatHandle, ChatAnswer, ChatFeedback, ChatSaved, ChatFollowUp, ChatLimit, ChatReadyInfo } from './DataSquaresChat.js'
+export type { DataSquaresChatProps, DataSquaresChatHandle, ChatAnswer, ChatFeedback, ChatSaved, ChatFollowUp, ChatLimit, ChatReadyInfo, ChatDockTop } from './DataSquaresChat.js'
 export { useDataSquaresChat } from './use-chat.js'
 export type { UseDataSquaresChat, UseDataSquaresChatOptions, DataSquaresChatBinding } from './use-chat.js'
 // The URL builders live outside the client component, so a server component or route can call them.
@@ -11,10 +11,13 @@ export { buildChatUrl, buildEmbedUrl, buildSessionEmbedUrl, embedOrigin } from '
 export type { ChatUrlOptions, EmbedFont, EmbedMenuLayout, EmbedUrlOptions } from './urls.js'
 export {
   CHAT_CONTEXT_LIMITS,
+  CHAT_VIEWS,
   CHAT_VISUAL_LIMITS,
   EMBED_PROTOCOL_VERSION,
   MAX_CHAT_QUESTION_CHARS,
   MAX_EMBED_TOKEN_CHARS,
+  chatViewOf,
+  isChatView,
   isEmbedOutMessage,
 } from './protocol.js'
 export type {
@@ -27,7 +30,9 @@ export type {
   ChatTable,
   ChatVisualSource,
   ChatFeedbackReason,
+  ChatLayout,
   ChatMode,
+  ChatView,
   EmbedChatAnswerMessage,
   EmbedChatFeedbackMessage,
   EmbedChatSavedMessage,
@@ -36,6 +41,7 @@ export type {
   EmbedChatLimitMessage,
   EmbedConversationChangeMessage,
   EmbedModeRequestMessage,
+  EmbedViewRequestMessage,
   NewConversationCommand,
   OpenConversationCommand,
   SetModeCommand,

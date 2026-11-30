@@ -272,14 +272,72 @@ export interface EmbedChatLimitMessage {
   resetsAt?: string
 }
 
-/** How the chat is shown: filling a box of your page, as a floating panel, or over the whole window. */
-export type ChatMode = 'inline' | 'panel' | 'fullscreen'
+/**
+ * Where the chat sits: filling a box of your page, as a floating panel, docked to the right or left edge of the window
+ * at full height (0.6), or over the whole window.
+ */
+export type ChatMode = 'inline' | 'panel' | 'docked' | 'fullscreen'
 
-/** The person asked, in the chat's own controls, to show it another way (`minimized`: fold a panel to its launcher). */
+/**
+ * How the chat is laid out (0.6): the conversation alone, or `split` — the conversation on the left and the result
+ * canvas on the right (the latest chart or table large; an earlier one when its answer is chosen). Split needs room:
+ * where the chat is narrower than about 830 px it shows the conversation alone, and splits again when there is room.
+ */
+export type ChatLayout = 'conversation' | 'split'
+
+/**
+ * The chat's named views (0.6), each a place and a layout: `side` (docked, the conversation), `fullscreen` (over the
+ * window, the conversation) and `split` (over the window, the conversation beside the result canvas). The views you
+ * allow are what the switch in the chat's heading lists.
+ */
+export type ChatView = 'side' | 'fullscreen' | 'split'
+
+/** Each view's place and layout. */
+export const CHAT_VIEWS: Readonly<Record<ChatView, { mode: ChatMode; layout: ChatLayout }>> = {
+  side: { mode: 'docked', layout: 'conversation' },
+  fullscreen: { mode: 'fullscreen', layout: 'conversation' },
+  split: { mode: 'fullscreen', layout: 'split' },
+}
+
+const VIEW_NAMES: ReadonlySet<unknown> = new Set<ChatView>(['side', 'fullscreen', 'split'])
+
+/** Whether a value is one of the chat's views. */
+export const isChatView = (v: unknown): v is ChatView => VIEW_NAMES.has(v)
+
+/**
+ * The view a place and a layout make: the split layout anywhere is `split`; else docked is `side`, full screen
+ * `fullscreen`; an inline box or a floating panel with the conversation alone is none of them (null).
+ */
+export function chatViewOf(mode: ChatMode, layout: ChatLayout): ChatView | null {
+  if (layout === 'split') return 'split'
+  if (mode === 'docked') return 'side'
+  if (mode === 'fullscreen') return 'fullscreen'
+  return null
+}
+
+/** A list of views, from untrusted data (an attribute, a prop): the known ones, each once, in order. */
+export function chatViewsOf(list: unknown): ChatView[] {
+  if (!Array.isArray(list)) return []
+  const out: ChatView[] = []
+  for (const v of list) if (isChatView(v) && !out.includes(v)) out.push(v)
+  return out
+}
+
+/**
+ * The person asked, in the chat's own controls, to show it another way (`minimized`: fold a panel to its launcher, or
+ * close a docked chat; `docked` only from a chat that was told it is docked).
+ */
 export interface EmbedModeRequestMessage {
   type: 'ds:mode-request'
   version: typeof EMBED_PROTOCOL_VERSION
   mode: ChatMode | 'minimized'
+}
+
+/** 0.6: the person picked a view in the chat's switch (only the views you allow are offered). */
+export interface EmbedViewRequestMessage {
+  type: 'ds:view-request'
+  version: typeof EMBED_PROTOCOL_VERSION
+  view: ChatView
 }
 
 export type EmbedOutMessage =
@@ -291,6 +349,7 @@ export type EmbedOutMessage =
   | EmbedConversationChangeMessage
   | EmbedChatLimitMessage
   | EmbedModeRequestMessage
+  | EmbedViewRequestMessage
   | EmbedItemChangeMessage
   | EmbedResizeMessage
   | EmbedErrorMessage
@@ -359,12 +418,24 @@ export interface OpenConversationCommand {
   conversationId: string
 }
 
-/** How the host shows the chat now, so it draws the controls that go with it; `exitTo` is full screen's way back. */
+/**
+ * How the host shows the chat now, so it draws the controls that go with it; `exitTo` is full screen's way back.
+ *
+ * 0.6, additive: `mode` stays one a 0.5 chat page knows (a docked chat is sent as `panel`, whose Minimize closes it);
+ * `place: 'docked'` says it is docked, and `exitPlace: 'docked'` that full screen goes back to the dock. `layout:
+ * 'split'` asks for the conversation beside the result canvas. `views` lists the views the host allows, in order: the
+ * chat then draws one switch of those views in place of its full-screen control (an empty list: no switch). Each is
+ * sent only when it says something, so a chat of 0.5 hears what it always heard.
+ */
 export interface SetModeCommand {
   type: 'ds:set-mode'
   version: typeof EMBED_PROTOCOL_VERSION
-  mode: ChatMode
+  mode: 'inline' | 'panel' | 'fullscreen'
   exitTo?: 'inline' | 'panel'
+  place?: 'docked'
+  exitPlace?: 'docked'
+  layout?: 'split'
+  views?: ChatView[]
 }
 
 /**
@@ -424,6 +495,7 @@ const OUT_TYPES = new Set([
   'ds:conversation-change',
   'ds:chat-limit',
   'ds:mode-request',
+  'ds:view-request',
   'ds:chat-feedback',
   'ds:chat-saved',
   'ds:chat-follow-up',
@@ -434,7 +506,7 @@ export const CHAT_CONTEXT_LIMITS = { itemId: 64, cardId: 255, note: 300, label: 
 
 const FEEDBACK_REASONS: ReadonlySet<unknown> = new Set(['wrong_number', 'wrong_scope', 'wrong_data', 'incomplete', 'not_what_i_asked', 'too_long', 'other'])
 
-const MODE_REQUESTS: ReadonlySet<unknown> = new Set(['inline', 'panel', 'fullscreen', 'minimized'])
+const MODE_REQUESTS: ReadonlySet<unknown> = new Set(['inline', 'panel', 'docked', 'fullscreen', 'minimized'])
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
@@ -720,6 +792,8 @@ export function isEmbedOutMessage(data: unknown): data is EmbedOutMessage {
       return typeof msg.code === 'string' && (msg.scope === null || msg.scope === 'person' || msg.scope === 'tenant') && typeof msg.message === 'string'
     case 'ds:mode-request':
       return MODE_REQUESTS.has(msg.mode)
+    case 'ds:view-request':
+      return isChatView(msg.view)
     default:
       return false
   }

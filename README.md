@@ -609,7 +609,7 @@ The same chat and embed as plain custom elements, for any page: no framework,
 nothing to build. One script defines both:
 
 ```html
-<script type="module" src="https://unpkg.com/@digisquares/datasquares-react@0.5.2/dist/element.js"></script>
+<script type="module" src="https://unpkg.com/@digisquares/datasquares-react@0.6.0/dist/element.js"></script>
 
 <datasquares-embed id="board" base-url="https://app.datasquares.ai" token-url="/analytics-token" menu="tabs"></datasquares-embed>
 

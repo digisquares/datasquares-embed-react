@@ -1,0 +1,182 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * 0.6, <datasquares-chat>'s views: `mode="docked"` with `dock-side`, `dock-width` and `dock-top` (px or a selector it
+ * follows), Close and `launcher="false"`, `layout`, `view`, `views`, `setView()`, the person's switch in the chat
+ * (`ds-view-change`, cancelable), full screen's way back to the dock, the one frame throughout, and what a chat of 0.5
+ * hears when the page uses no 0.6 attribute.
+ */
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import '../src/element.js'
+import type { DataSquaresChatElement } from '../src/element.js'
+import { simulateChat } from '../src/testing.js'
+
+const BASE = 'https://app.datasquares.ai'
+
+function chat(attrs: Record<string, string> = {}): DataSquaresChatElement {
+  const el = document.createElement('datasquares-chat')
+  el.setAttribute('base-url', BASE)
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v)
+  document.body.append(el)
+  return el
+}
+const frameOf = (el: HTMLElement) => el.shadowRoot!.querySelector('iframe')
+const boxOf = (el: HTMLElement) => el.shadowRoot!.querySelector<HTMLElement>('[part="box"]')!
+const launcherOf = (el: HTMLElement) => el.shadowRoot!.querySelector<HTMLButtonElement>('button.launcher')!
+const events = (el: HTMLElement, name: string) => {
+  const heard: unknown[] = []
+  el.addEventListener(name, (e) => heard.push((e as CustomEvent).detail))
+  return heard
+}
+
+afterEach(() => {
+  document.body.replaceChildren()
+  document.body.style.overflow = ''
+  vi.restoreAllMocks()
+})
+
+describe('<datasquares-chat> docked', () => {
+  it('sits on its edge at full height under the bar, at its width, beside the page', () => {
+    const el = chat({ mode: 'docked', open: '', 'dock-side': 'left', 'dock-width': '460', 'dock-top': '56' })
+    const s = boxOf(el).style
+    expect(s.position).toBe('fixed')
+    expect(s.left).toBe('0px')
+    expect(s.top).toBe('56px')
+    expect(s.bottom).toBe('0px')
+    expect(s.width).toBe('460px')
+    expect(s.pointerEvents).toBe('auto')
+    expect(boxOf(el).getAttribute('role')).toBe('complementary')
+    expect(boxOf(el).getAttribute('aria-modal')).toBeNull()
+    expect(document.body.style.overflow).toBe('')
+    const sim = simulateChat(frameOf(el)!)
+    sim.ready()
+    expect(sim.mode).toEqual({ type: 'ds:set-mode', version: 1, mode: 'panel', place: 'docked' })
+  })
+
+  it('dock-top names the bar to sit under, and follows its bottom edge', () => {
+    const bar = document.createElement('header')
+    bar.className = 'app-bar'
+    document.body.append(bar)
+    vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue({ bottom: 64 } as DOMRect)
+    const el = chat({ mode: 'docked', open: '', 'dock-top': '.app-bar' })
+    expect(boxOf(el).style.top).toBe('64px')
+    expect(boxOf(el).style.right).toBe('0px')
+    expect(boxOf(el).style.width).toBe('420px')
+  })
+
+  it('Close folds it (ds-open-change) and the launcher shows; launcher="false" shows none, and focus goes back to the page\'s button', () => {
+    const el = chat({ mode: 'docked', open: '' })
+    const opened = events(el, 'ds-open-change')
+    const before = frameOf(el)!
+    const sim = simulateChat(before)
+    sim.ready()
+    sim.requestMode('minimized')
+    expect(el.open).toBe(false)
+    expect(opened).toEqual([{ open: false }])
+    expect(boxOf(el).style.display).toBe('none')
+    expect(launcherOf(el).hidden).toBe(false)
+    launcherOf(el).click()
+    expect(frameOf(el)).toBe(before)
+
+    document.body.replaceChildren()
+    const own = document.createElement('button')
+    own.textContent = 'Analyst'
+    document.body.append(own)
+    const quiet = chat({ mode: 'docked', launcher: 'false' })
+    expect(launcherOf(quiet).hidden).toBe(true)
+    own.focus()
+    quiet.setOpen(true)
+    const s2 = simulateChat(frameOf(quiet)!)
+    s2.ready()
+    s2.requestMode('minimized')
+    expect(launcherOf(quiet).hidden).toBe(true)
+    expect(document.activeElement).toBe(own)
+  })
+
+  it('a chat of 0.5 asking for full screen and back (as a panel) returns to the dock', () => {
+    const el = chat({ mode: 'docked', open: '' })
+    const sim = simulateChat(frameOf(el)!)
+    sim.ready()
+    sim.requestMode('fullscreen')
+    expect(el.mode).toBe('fullscreen')
+    expect(sim.mode).toEqual({ type: 'ds:set-mode', version: 1, mode: 'fullscreen', exitTo: 'panel', exitPlace: 'docked' })
+    sim.requestMode('panel')
+    expect(el.mode).toBe('docked')
+  })
+})
+
+describe('<datasquares-chat> views', () => {
+  it('view="side" with views: docked, the views told to the chat; the person picks split and goes back with Esc, one frame', () => {
+    const el = chat({ view: 'side', views: 'side fullscreen split', open: '' })
+    expect(el.mode).toBe('docked')
+    expect(el.view).toBe('side')
+    expect(el.views).toEqual(['side', 'fullscreen', 'split'])
+    const viewed = events(el, 'ds-view-change')
+    const moded = events(el, 'ds-mode-change')
+    const laid = events(el, 'ds-layout-change')
+    const before = frameOf(el)!
+    const sim = simulateChat(before)
+    sim.ready()
+    expect(sim.mode).toEqual({ type: 'ds:set-mode', version: 1, mode: 'panel', place: 'docked', views: ['side', 'fullscreen', 'split'] })
+    sim.requestView('split')
+    expect(el.mode).toBe('fullscreen')
+    expect(el.layout).toBe('split')
+    expect(el.view).toBe('split')
+    expect(el.getAttribute('view')).toBe('split')
+    expect(viewed).toEqual([{ view: 'split' }])
+    expect(moded).toEqual([{ mode: 'fullscreen' }])
+    expect(laid).toEqual([{ layout: 'split' }])
+    expect(sim.mode).toEqual({ type: 'ds:set-mode', version: 1, mode: 'fullscreen', exitTo: 'panel', exitPlace: 'docked', layout: 'split', views: ['side', 'fullscreen', 'split'] })
+    expect(document.body.style.overflow).toBe('hidden')
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    expect(el.view).toBe('side')
+    expect(el.layout).toBe('conversation')
+    expect(frameOf(el)).toBe(before)
+    expect(document.body.style.overflow).toBe('')
+  })
+
+  it('a page that cancels ds-view-change keeps the view; a view not allowed is ignored', () => {
+    const el = chat({ view: 'side', views: 'side,fullscreen', open: '' })
+    const sim = simulateChat(frameOf(el)!)
+    sim.ready()
+    sim.requestView('split')
+    expect(el.view).toBe('side')
+    el.addEventListener('ds-view-change', (e) => e.preventDefault())
+    sim.requestView('fullscreen')
+    expect(el.view).toBe('side')
+    expect(el.mode).toBe('docked')
+  })
+
+  it('setView() and the view property: any of the three; the events said once', () => {
+    const el = chat({ mode: 'inline' })
+    const viewed = events(el, 'ds-view-change')
+    el.setView('split')
+    expect(el.mode).toBe('fullscreen')
+    expect(el.layout).toBe('split')
+    expect(viewed).toEqual([{ view: 'split' }])
+    el.setView('side')
+    expect(el.mode).toBe('docked')
+    expect(el.open).toBe(true)
+    expect(boxOf(el).style.display).not.toBe('none')
+    el.view = 'fullscreen'
+    expect(el.mode).toBe('fullscreen')
+    expect(el.layout).toBe('conversation')
+  })
+
+  it('layout="split" in a wide inline box tells the chat; an empty views lists none', () => {
+    const el = chat({ mode: 'inline', layout: 'split', views: '', height: '720' })
+    const sim = simulateChat(frameOf(el)!)
+    sim.ready()
+    expect(sim.mode).toEqual({ type: 'ds:set-mode', version: 1, mode: 'inline', layout: 'split', views: [] })
+    expect(el.view).toBe('split')
+  })
+
+  it('a page with no 0.6 attribute: the chat hears what it heard in 0.5', () => {
+    const el = chat({ mode: 'inline' })
+    const sim = simulateChat(frameOf(el)!)
+    sim.ready()
+    expect(sim.commands.filter((c) => c.type === 'ds:set-mode')).toEqual([{ type: 'ds:set-mode', version: 1, mode: 'inline' }])
+    expect(el.views).toBeUndefined()
+    expect(el.view).toBeNull()
+  })
+})

@@ -21,6 +21,7 @@ import {
   type ChatCreditsLow,
   type ChatFeedbackReason,
   type ChatTable,
+  type ChatView,
   type EmbedContentType,
   type EmbedErrorKind,
   type EmbedFilter,
@@ -28,6 +29,7 @@ import {
   type EmbedMenuItem,
   type EmbedOutMessage,
   type EmbedState,
+  type SetModeCommand,
 } from './protocol.js'
 
 export interface SimulateEmbedOptions {
@@ -206,8 +208,12 @@ export interface ChatSimulator {
   conversationChange(conversationId: string | null): void
   /** A budget or an hourly limit stopped a question (a budget: what is left, and when it comes back if it does). */
   limit(limit: { code: 'EMBED_AI_BUDGET_REACHED' | 'EMBED_AI_RATE_LIMITED'; scope?: 'person' | 'tenant' | null; message: string; left?: number; resetsAt?: string }): void
-  /** The person asked, in the chat's own controls, to show it another way. */
-  requestMode(mode: 'inline' | 'panel' | 'fullscreen' | 'minimized'): void
+  /** The person asked, in the chat's own controls, to show it another way (`minimized`: fold a panel, close a dock). */
+  requestMode(mode: 'inline' | 'panel' | 'docked' | 'fullscreen' | 'minimized'): void
+  /** 0.6: the person picked a view in the chat's switch. */
+  requestView(view: ChatView): void
+  /** 0.6: the latest place, layout and views the component told the chat (`ds:set-mode`), undefined when none. */
+  readonly mode: SetModeCommand | undefined
   /** The chat could not start (with the server's reason, `code`, as a newer chat gives it). */
   error(kind: EmbedErrorKind, details?: { code?: string }): void
   /** The chat asks for a signed token; resolves with the one the component answered. */
@@ -264,6 +270,11 @@ export function simulateChat(target: HTMLIFrameElement | ParentNode, options: Om
         ...(l.resetsAt !== undefined ? { resetsAt: l.resetsAt } : {}),
       }),
     requestMode: (mode) => embed.send({ type: 'ds:mode-request', version: v, mode }),
+    requestView: (view) => embed.send({ type: 'ds:view-request', version: v, view }),
+    get mode() {
+      const last = [...embed.commands].reverse().find((c) => c.type === 'ds:set-mode')
+      return last && last.type === 'ds:set-mode' ? last : undefined
+    },
     error: embed.error,
     requestToken: embed.requestToken,
     send: embed.send,

@@ -17,7 +17,7 @@
 import { useCallback, useMemo, useRef, useState, type RefObject } from 'react'
 import type { ChatAnswer, ChatLimit, ChatReadyInfo, DataSquaresChatHandle, DataSquaresChatProps } from './DataSquaresChat.js'
 import type { EmbedError, EmbedStatus } from './frame-bridge.js'
-import type { ChatContext, ChatMode, EmbedMenuItem } from './protocol.js'
+import { CHAT_VIEWS, chatViewOf, type ChatContext, type ChatLayout, type ChatMode, type ChatView, type EmbedMenuItem } from './protocol.js'
 
 type HookCallbacks = Pick<
   DataSquaresChatProps,
@@ -28,6 +28,8 @@ type HookCallbacks = Pick<
   | 'onError'
   | 'onStatusChange'
   | 'onModeChange'
+  | 'onLayoutChange'
+  | 'onViewChange'
   | 'onOpenChange'
   | 'onFeedback'
   | 'onSaved'
@@ -35,8 +37,12 @@ type HookCallbacks = Pick<
 >
 
 export interface UseDataSquaresChatOptions extends HookCallbacks {
-  /** How the chat shows first (default `panel`). */
+  /** Where the chat sits first (default `panel`). */
   defaultMode?: ChatMode
+  /** 0.6: how it is laid out first (default `conversation`). */
+  defaultLayout?: ChatLayout
+  /** 0.6: the named view shown first (wins over `defaultMode` and `defaultLayout`): the one the person last picked, say. */
+  defaultView?: ChatView
   /** `panel` mode: open the panel at first (default false). */
   defaultOpen?: boolean
 }
@@ -45,6 +51,7 @@ export interface UseDataSquaresChatOptions extends HookCallbacks {
 export type DataSquaresChatBinding = Required<HookCallbacks> & {
   ref: RefObject<DataSquaresChatHandle | null>
   mode: ChatMode
+  layout: ChatLayout
   open: boolean
 }
 
@@ -54,7 +61,11 @@ export interface UseDataSquaresChat {
   /** The last error, while `status` is `error`. */
   error: EmbedError | null
   mode: ChatMode
-  /** `panel` mode: whether the panel is open. */
+  /** 0.6: how the chat is laid out. */
+  layout: ChatLayout
+  /** 0.6: the named view shown (null: an inline box or a panel). */
+  view: ChatView | null
+  /** `panel` and `docked`: whether the chat is open. */
   open: boolean
   /** With a menu token, the menu the chat asks about (empty for one dashboard or report). */
   items: EmbedMenuItem[]
@@ -74,6 +85,8 @@ export interface UseDataSquaresChat {
   newConversation: () => void
   openConversation: (conversationId: string) => void
   setMode: (mode: ChatMode) => void
+  /** 0.6: show one of the named views. */
+  setView: (view: ChatView) => void
   setOpen: (open: boolean) => void
   /** Tell the chat what the person is looking at (null: nothing). */
   setContext: (context: ChatContext | null) => void
@@ -87,7 +100,9 @@ export function useDataSquaresChat(options: UseDataSquaresChatOptions = {}): Use
 
   const [status, setStatus] = useState<EmbedStatus>('loading')
   const [error, setError] = useState<EmbedError | null>(null)
-  const [mode, setModeState] = useState<ChatMode>(options.defaultMode ?? 'panel')
+  const first = options.defaultView ? CHAT_VIEWS[options.defaultView] : undefined
+  const [mode, setModeState] = useState<ChatMode>(first?.mode ?? options.defaultMode ?? 'panel')
+  const [layout, setLayoutState] = useState<ChatLayout>(first?.layout ?? options.defaultLayout ?? 'conversation')
   const [open, setOpenState] = useState(options.defaultOpen ?? false)
   const [items, setItems] = useState<EmbedMenuItem[]>([])
   const [conversationId, setConversationId] = useState<string | null>(null)
@@ -126,6 +141,11 @@ export function useDataSquaresChat(options: UseDataSquaresChatOptions = {}): Use
         setModeState(next)
         callbacksRef.current.onModeChange?.(next)
       },
+      onLayoutChange: (next) => {
+        setLayoutState(next)
+        callbacksRef.current.onLayoutChange?.(next)
+      },
+      onViewChange: (next) => callbacksRef.current.onViewChange?.(next),
       onOpenChange: (next) => {
         setOpenState(next)
         callbacksRef.current.onOpenChange?.(next)
@@ -136,7 +156,7 @@ export function useDataSquaresChat(options: UseDataSquaresChatOptions = {}): Use
     }),
     [],
   )
-  const bind = useMemo<DataSquaresChatBinding>(() => ({ ref, mode, open, ...handlers }), [mode, open, handlers])
+  const bind = useMemo<DataSquaresChatBinding>(() => ({ ref, mode, layout, open, ...handlers }), [mode, layout, open, handlers])
 
   const ask = useCallback((question: string) => ref.current?.ask(question), [])
   const newConversation = useCallback(() => ref.current?.newConversation(), [])
@@ -146,6 +166,13 @@ export function useDataSquaresChat(options: UseDataSquaresChatOptions = {}): Use
     if (ref.current) ref.current.setMode(next)
     else setModeState(next)
   }, [])
+  const setView = useCallback((next: ChatView) => {
+    if (ref.current) ref.current.setView(next)
+    else if (CHAT_VIEWS[next]) {
+      setModeState(CHAT_VIEWS[next].mode)
+      setLayoutState(CHAT_VIEWS[next].layout)
+    }
+  }, [])
   const setOpen = useCallback((next: boolean) => {
     if (ref.current) ref.current.setOpen(next)
     else setOpenState(next)
@@ -153,5 +180,6 @@ export function useDataSquaresChat(options: UseDataSquaresChatOptions = {}): Use
   const reload = useCallback(() => ref.current?.reload(), [])
   const setContext = useCallback((context: ChatContext | null) => ref.current?.setContext(context), [])
 
-  return { bind, status, error, mode, open, items, conversationId, lastAnswer, limit, ask, newConversation, openConversation, setMode, setOpen, setContext, reload }
+  const view = chatViewOf(mode, layout)
+  return { bind, status, error, mode, layout, view, open, items, conversationId, lastAnswer, limit, ask, newConversation, openConversation, setMode, setView, setOpen, setContext, reload }
 }
