@@ -12,7 +12,7 @@ import { render, cleanup, screen, fireEvent, act, waitFor } from '@testing-libra
 import { DataSquaresChat, type DataSquaresChatHandle } from '../src/DataSquaresChat.js'
 import { useDataSquaresChat, type UseDataSquaresChat } from '../src/use-chat.js'
 import { CHAT_VIEWS, chatViewOf, chatViewsOf, isEmbedOutMessage, type ChatView } from '../src/protocol.js'
-import { dockTopOf, layoutForMode, pxOf, requestedPlace, setModeCommand } from '../src/chat-views.js'
+import { dockTopOf, inkOn, layoutForMode, pxOf, requestedPlace, setModeCommand } from '../src/chat-views.js'
 import { simulateChat } from '../src/testing.js'
 
 const BASE = 'https://app.datasquares.ai'
@@ -488,5 +488,107 @@ describe('0.6 review round', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     render(<DataSquaresChat baseUrl={BASE} getToken={getToken} mode="docked" launcher={false} />)
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^\[DataSquaresChat\] launcher=\{false\}/))
+  })
+})
+
+describe('0.6 second review round', () => {
+  it('a controlled view moved from full screen to side keeps the chat showing; a folded panel moved to side stays folded', () => {
+    const onOpenChange = vi.fn()
+    const { rerender } = render(<DataSquaresChat baseUrl={BASE} getToken={getToken} view="fullscreen" views={ALL} onOpenChange={onOpenChange} />)
+    rerender(<DataSquaresChat baseUrl={BASE} getToken={getToken} view="side" views={ALL} onOpenChange={onOpenChange} />)
+    expect(onOpenChange).toHaveBeenLastCalledWith(true)
+    expect(box().style.display).not.toBe('none')
+    cleanup()
+    const folded = vi.fn()
+    const again = render(<DataSquaresChat baseUrl={BASE} getToken={getToken} mode="panel" onOpenChange={folded} />)
+    again.rerender(<DataSquaresChat baseUrl={BASE} getToken={getToken} view="side" onOpenChange={folded} />)
+    expect(folded).not.toHaveBeenCalled()
+    expect(launcher()).toBeTruthy()
+  })
+
+  it('the hook\'s named defaultMode is the way back from a start in full screen', () => {
+    function Host() {
+      const chat = useDataSquaresChat({ defaultView: 'split', defaultMode: 'inline' })
+      return <DataSquaresChat {...chat.bind} baseUrl={BASE} getToken={getToken} views={ALL} />
+    }
+    render(<Host />)
+    const chat = simulateChat(frame())
+    chat.ready()
+    expect(chat.mode).toMatchObject({ mode: 'fullscreen', exitTo: 'inline' })
+  })
+
+  it('onDockChange: nothing at mount for a chat that is not docked; null when a chat leaves with its dock showing', () => {
+    const onDockChange = vi.fn()
+    render(<DataSquaresChat baseUrl={BASE} getToken={getToken} mode="inline" onDockChange={onDockChange} />)
+    expect(onDockChange).not.toHaveBeenCalled()
+    cleanup()
+    const { unmount } = render(<DataSquaresChat baseUrl={BASE} getToken={getToken} mode="docked" defaultOpen onDockChange={onDockChange} />)
+    expect(onDockChange).toHaveBeenLastCalledWith({ side: 'right', width: 420, top: 0 })
+    unmount()
+    expect(onDockChange).toHaveBeenLastCalledWith(null)
+  })
+
+  it('dockPush: looked up again (a target added later), the page\'s own padding change kept, two docks on one element', async () => {
+    const onDock = render(<DataSquaresChat baseUrl={BASE} getToken={getToken} mode="docked" open dockWidth={400} dockPush="#later" />)
+    const later = document.createElement('main')
+    later.id = 'later'
+    document.body.append(later)
+    await waitFor(() => expect(later.style.paddingRight).toBe('400px'))
+    // The page sets its own padding while the dock holds it: that stays when the dock closes.
+    later.style.paddingRight = '12px'
+    onDock.rerender(<DataSquaresChat baseUrl={BASE} getToken={getToken} mode="docked" open={false} dockWidth={400} dockPush="#later" />)
+    expect(later.style.paddingRight).toBe('12px')
+    cleanup()
+    const page = document.createElement('main')
+    page.id = 'shared'
+    page.style.paddingRight = '8px'
+    document.body.append(page)
+    function Two({ a, b }: { a: boolean; b: boolean }) {
+      return (
+        <>
+          <DataSquaresChat baseUrl={BASE} getToken={getToken} mode="docked" open={a} dockWidth={300} dockPush="#shared" />
+          <DataSquaresChat baseUrl={BASE} getToken={getToken} mode="docked" open={b} dockWidth={460} dockPush="#shared" />
+        </>
+      )
+    }
+    const two = render(<Two a b />)
+    expect(page.style.paddingRight).toBe('460px')
+    two.rerender(<Two a b={false} />)
+    expect(page.style.paddingRight).toBe('300px')
+    two.rerender(<Two a={false} b={false} />)
+    expect(page.style.paddingRight).toBe('8px')
+  })
+
+  it('the bar is watched only while the dock shows', () => {
+    const observe = vi.spyOn(MutationObserver.prototype, 'observe')
+    const { rerender } = render(<DataSquaresChat baseUrl={BASE} getToken={getToken} mode="docked" open={false} dockTop="#bar" />)
+    expect(observe).not.toHaveBeenCalled()
+    rerender(<DataSquaresChat baseUrl={BASE} getToken={getToken} mode="docked" open dockTop="#bar" />)
+    expect(observe).toHaveBeenCalled()
+  })
+
+  it('focus leaves the folded chat when the page\'s element it came from is gone', () => {
+    const own = document.createElement('button')
+    document.body.append(own)
+    own.focus()
+    const ref = createRef<DataSquaresChatHandle>()
+    render(<DataSquaresChat ref={ref} baseUrl={BASE} getToken={getToken} mode="docked" launcher={false} />)
+    act(() => ref.current!.setOpen(true))
+    const chat = simulateChat(frame())
+    chat.ready()
+    frame().focus()
+    own.remove()
+    chat.requestMode('minimized')
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('the launcher\'s label is white or black on its colour, whichever reads better', async () => {
+    render(<DataSquaresChat baseUrl={BASE} getToken={getToken} primaryColor="ffd400" />)
+    await waitFor(() => expect(launcher()!.style.color).toBe('rgb(0, 0, 0)'))
+    cleanup()
+    render(<DataSquaresChat baseUrl={BASE} getToken={getToken} primaryColor="1f5f99" />)
+    await waitFor(() => expect(launcher()!.style.color).toBe('rgb(255, 255, 255)'))
+    expect(inkOn('#111827')).toBe('#ffffff')
+    expect(inkOn('#ffffff')).toBe('#000000')
   })
 })

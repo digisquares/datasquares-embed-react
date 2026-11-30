@@ -53,6 +53,8 @@ export type DataSquaresChatBinding = Required<HookCallbacks> & {
   mode: ChatMode
   layout: ChatLayout
   open: boolean
+  /** The place you named, when you named one: full screen's way back for a chat that starts there. */
+  defaultMode?: ChatMode
 }
 
 export interface UseDataSquaresChat {
@@ -156,7 +158,8 @@ export function useDataSquaresChat(options: UseDataSquaresChatOptions = {}): Use
     }),
     [],
   )
-  const bind = useMemo<DataSquaresChatBinding>(() => ({ ref, mode, layout, open, ...handlers }), [mode, layout, open, handlers])
+  const named = options.defaultMode
+  const bind = useMemo<DataSquaresChatBinding>(() => ({ ref, mode, layout, open, ...(named ? { defaultMode: named } : {}), ...handlers }), [mode, layout, open, named, handlers])
 
   const ask = useCallback((question: string) => ref.current?.ask(question), [])
   const newConversation = useCallback(() => ref.current?.newConversation(), [])

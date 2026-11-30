@@ -293,3 +293,57 @@ describe('<datasquares-chat> 0.6 review round', () => {
     await vi.waitFor(() => expect(boxOf(el).style.top).toBe('64px'))
   })
 })
+
+describe('<datasquares-chat> 0.6 second review round', () => {
+  it('a view moved from full screen to side keeps the chat showing; a folded panel moved to side stays folded', () => {
+    const el = chat({ view: 'fullscreen', views: 'side fullscreen split' })
+    el.setAttribute('view', 'side')
+    expect(el.mode).toBe('docked')
+    expect(el.open).toBe(true)
+    document.body.replaceChildren()
+    const folded = chat({ mode: 'panel' })
+    folded.setAttribute('view', 'side')
+    expect(folded.mode).toBe('docked')
+    expect(folded.open).toBe(false)
+    // A direct change of mode follows the same rule.
+    const shown = chat({ mode: 'fullscreen' })
+    shown.mode = 'docked'
+    expect(shown.open).toBe(true)
+  })
+
+  it('a cancelled switch: every listener that heard it, the canceller\'s own event included, hears where it stayed', () => {
+    const el = chat({ view: 'side', views: 'side fullscreen split', open: '' })
+    const viewed: unknown[] = []
+    el.addEventListener('ds-view-change', (e) => viewed.push((e as CustomEvent).detail))
+    el.addEventListener('ds-view-change', (e) => {
+      if ((e as CustomEvent).cancelable) e.preventDefault()
+    })
+    const sim = simulateChat(frameOf(el)!)
+    sim.ready()
+    sim.requestView('fullscreen')
+    expect(viewed).toEqual([{ view: 'fullscreen' }, { view: 'side' }])
+  })
+
+  it('ds-dock-change says null when the element leaves with its dock showing', () => {
+    const el = chat({ mode: 'docked', open: '' })
+    const docks = events(el, 'ds-dock-change')
+    el.remove()
+    expect(docks.at(-1)).toEqual({ dock: null })
+  })
+
+  it('the bar is watched only while the dock shows', () => {
+    const observe = vi.spyOn(MutationObserver.prototype, 'observe')
+    const el = chat({ mode: 'docked', 'dock-top': '#bar' })
+    expect(observe).not.toHaveBeenCalled()
+    el.setOpen(true)
+    expect(observe).toHaveBeenCalled()
+  })
+
+  it('the launcher\'s label and focus ring are white or black on its colour, whichever reads better', () => {
+    const light = chat({ 'primary-color': 'ffd400' })
+    expect(launcherOf(light).style.color).toBe('rgb(0, 0, 0)')
+    const dark = chat({ 'primary-color': '1f5f99' })
+    expect(launcherOf(dark).style.color).toBe('rgb(255, 255, 255)')
+    expect(dark.shadowRoot!.querySelector('style')!.textContent).toContain('outline:2px solid currentColor')
+  })
+})

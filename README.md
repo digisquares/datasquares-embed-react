@@ -376,31 +376,36 @@ that starts in full screen goes back to the side panel when `views` has it).
 
 ```tsx
 function Analyst() {
-  const [open, setOpen] = useState(false)
-  const [view, setView] = useState<ChatView>(() => (localStorage.getItem('analyst-view') as ChatView) ?? 'side')
+  // The chat starts folded in the side panel; the view the person last picked is kept, and used when they open it.
+  const chat = useDataSquaresChat({
+    defaultMode: 'docked',
+    onViewChange: (next) => next && localStorage.setItem('analyst-view', next),
+  })
+  const openAnalyst = () => {
+    chat.setOpen(true)
+    const last = localStorage.getItem('analyst-view')
+    if (last === 'fullscreen' || last === 'split') chat.setView(last)
+  }
   return (
     <>
-      <button onClick={() => setOpen((o) => !o)}>Ask the analyst</button>
+      <button onClick={() => (chat.open ? chat.setOpen(false) : openAnalyst())}>Ask the analyst</button>
       <DataSquaresChat
+        {...chat.bind}
         baseUrl="https://app.datasquares.ai"
         getToken={getToken}
         views={['side', 'fullscreen', 'split']}
-        view={view}
-        onViewChange={(next) => {
-          if (!next) return
-          setView(next)
-          localStorage.setItem('analyst-view', next)
-        }}
-        open={open}
-        onOpenChange={setOpen}
         launcher={false}            // your button above is the way in
         dockTop="#app-bar"          // sits under your top bar, which stays in reach
         dockWidth={460}
+        dockPush="#app-main"        // your page makes room for it
       />
     </>
   )
 }
 ```
+
+Open full screen or split from your own button, as above, rather than passing a remembered `view` on load: a chat
+whose view is full screen or split covers the window whatever `open` says.
 
 | Prop | |
 |---|---|

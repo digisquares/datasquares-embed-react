@@ -49,6 +49,7 @@ import {
   dockTopOf,
   dockedWidth,
   fullScreenAllowed,
+  inkOn,
   layoutForMode,
   pushForDock,
   pxOf,
@@ -349,7 +350,7 @@ export class DataSquaresChatElement extends FrameElement {
     this.root.innerHTML =
       '<style>:host{display:block}:host([hidden]){display:none}.launcher{position:fixed;bottom:20px;display:inline-flex;align-items:center;gap:8px;' +
       'padding:10px 16px;min-height:44px;border:0;border-radius:999px;color:#fff;font:500 14px/1.2 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;' +
-      'box-shadow:0 12px 40px rgba(0,0,0,.18),0 2px 8px rgba(0,0,0,.08);cursor:pointer}.launcher:focus-visible{outline:2px solid #fff;outline-offset:-4px}.launcher[hidden]{display:none}</style>'
+      'box-shadow:0 12px 40px rgba(0,0,0,.18),0 2px 8px rgba(0,0,0,.08);cursor:pointer}.launcher:focus-visible{outline:2px solid currentColor;outline-offset:-4px}.launcher[hidden]{display:none}</style>'
     this.launcher = document.createElement('button')
     this.launcher.type = 'button'
     this.launcher.className = 'launcher'
@@ -455,6 +456,7 @@ export class DataSquaresChatElement extends FrameElement {
     this.dockWatch?.stop()
     this.dockWatch = null
     this.pushDock(null)
+    this.tellDock(null)
     this.ownerDocument.removeEventListener('focusin', this.onFocusIn)
     this.lockScroll(false)
     super.disconnectedCallback()
@@ -471,6 +473,12 @@ export class DataSquaresChatElement extends FrameElement {
       return
     }
     if (name === 'mode' && after === 'fullscreen' && before !== 'fullscreen') this.backTo = { mode: placeOf(before), layout: this.layout }
+    // A chat that shows keeps showing when it moves to a panel or a dock; a folded one stays folded.
+    if (name === 'mode' && (after === 'panel' || after === 'docked') && before !== 'panel' && before !== 'docked' && before !== null && !this.open) {
+      this.applying = true
+      this.open = true
+      this.applying = false
+    }
     if ((name === 'mode' || name === 'layout') && this.hasAttribute('view')) this.syncView()
     if (name === 'follows') this.follow()
     this.draw()
@@ -543,7 +551,7 @@ export class DataSquaresChatElement extends FrameElement {
       for (const [name, detail] of events) {
         if (!this.emit(name, detail, true)) {
           const stayed: Record<string, unknown> = { 'ds-mode-change': { mode: was.mode }, 'ds-layout-change': { layout: was.layout }, 'ds-view-change': { view: chatViewOf(was.mode, was.layout) } }
-          for (const h of heard) this.emit(h, stayed[h])
+          for (const h of [...heard, name]) this.emit(h, stayed[h])
           return
         }
         heard.push(name)
@@ -572,7 +580,8 @@ export class DataSquaresChatElement extends FrameElement {
     if (next.mode === 'fullscreen' && was.mode !== 'fullscreen') this.backTo = { mode: was.mode, layout: was.layout }
     this.applying = true
     try {
-      if (openFolds && (next.mode === 'panel' || next.mode === 'docked') && !this.open) this.open = true
+      // A chat that shows keeps showing in a panel or a dock; a folded one stays folded.
+      if (openFolds && (next.mode === 'panel' || next.mode === 'docked') && !this.open && was.mode !== 'panel' && was.mode !== 'docked') this.open = true
       if (was.mode !== next.mode) this.mode = next.mode
       if (was.layout !== next.layout) this.layout = next.layout
       if (this.hasAttribute('view')) this.syncView()
@@ -693,7 +702,10 @@ export class DataSquaresChatElement extends FrameElement {
 
     // The launcher: a folded panel's or dock's way in, unless the page draws its own.
     this.launcher.hidden = !(folds && !open && this.getAttribute('launcher') !== 'false')
-    this.launcher.style.background = cssColour(this.getAttribute('primary-color'), '#111827')
+    const launcherColour = cssColour(this.getAttribute('primary-color'), '#111827')
+    this.launcher.style.background = launcherColour
+    // Its label and focus ring: white or black on its colour, whichever reads better.
+    this.launcher.style.color = inkOn(launcherColour)
     this.launcher.style.zIndex = z
     this.launcher.style.pointerEvents = 'auto'
     this.launcher.style.left = side === 'left' ? '20px' : ''
@@ -705,7 +717,7 @@ export class DataSquaresChatElement extends FrameElement {
     const narrow = this.narrow?.matches === true
     const widthAsked = pxOf(this.getAttribute('dock-width'))
     const dockWidthPx = widthAsked > 0 ? widthAsked : DEFAULT_DOCK_WIDTH
-    this.watchDock(mode === 'docked')
+    this.watchDock(mode === 'docked' && open)
     const s = this.box.style
     s.cssText = ''
     if (mode === 'inline') Object.assign(s, { position: 'relative', width: '100%', height: cssSize(this.getAttribute('height'), '600px') })
@@ -770,6 +782,8 @@ export class DataSquaresChatElement extends FrameElement {
       if (!open && this.wasOpen) {
         if (!this.launcher.hidden) this.launcher.focus()
         else if (this.lastOutside?.isConnected) this.lastOutside.focus()
+        // Nothing of the page to go back to: out of the folded chat, to the page itself.
+        else if (this.ownerDocument.activeElement === this) this.iframe?.blur()
       }
     }
     if (open !== this.wasOpen && folds) this.emit('ds-open-change', { open })
@@ -793,7 +807,7 @@ export class DataSquaresChatElement extends FrameElement {
     const key = to ? `${to.selector}|${to.side}|${to.width}` : ''
     if ((this.unpush?.key ?? '') === key) return
     this.unpush?.undo()
-    this.unpush = to ? { key, undo: pushForDock(selectorFinder(to.selector, this.ownerDocument)(), to.side, to.width) } : null
+    this.unpush = to ? { key, undo: pushForDock(selectorFinder(to.selector, this.ownerDocument), to.side, to.width) } : null
   }
   private lastSrc = ''
 

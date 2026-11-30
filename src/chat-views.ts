@@ -156,18 +156,101 @@ export function dockedWidth(width: number, narrow: boolean): number {
   return narrow ? view : Math.min(width, view || width)
 }
 
-/**
- * Makes room for a dock (`dockPush`): pads the element's side the dock sits on by the dock's width, and gives the
- * element's own padding back when undone. Not on a phone, where the dock takes the whole width.
- */
-export function pushForDock(el: Element | null, side: 'left' | 'right', width: number): () => void {
-  if (!el || !(el instanceof HTMLElement)) return () => {}
-  const key = side === 'left' ? 'paddingLeft' : 'paddingRight'
-  const before = el.style[key]
-  el.style[key] = `${width}px`
-  return () => {
-    el.style[key] = before
+type PadKey = 'paddingLeft' | 'paddingRight'
+
+/** The room each element gives docks: its own padding, what was written last, and each dock's width. */
+const pushes = new WeakMap<HTMLElement, Partial<Record<PadKey, { original: string; written: string; holders: Map<object, number> }>>>()
+
+/** One dock's hold on an element's padding: the widest dock wins; the element's own padding comes back after the last. */
+function holdPadding(el: HTMLElement, key: PadKey, holder: object, width: number): () => void {
+  const sides = pushes.get(el) ?? {}
+  pushes.set(el, sides)
+  let entry = sides[key]
+  if (!entry) {
+    entry = { original: el.style[key], written: '', holders: new Map() }
+    sides[key] = entry
   }
+  const e = entry
+  const write = () => {
+    // The page changed it while a dock held it: that is its own padding now.
+    if (e.written && el.style[key] !== e.written) e.original = el.style[key]
+    e.written = `${Math.max(...e.holders.values())}px`
+    el.style[key] = e.written
+  }
+  e.holders.set(holder, width)
+  write()
+  return () => {
+    if (!e.holders.delete(holder)) return
+    if (e.holders.size > 0) return write()
+    // Given back only if it is still what a dock wrote: a change of the page's own stays.
+    if (el.style[key] === e.written) el.style[key] = e.original
+    delete sides[key]
+  }
+}
+
+/**
+ * Makes room for a dock (`dockPush`): pads the side of the page's element the dock sits on by the dock's width while
+ * it shows. The element is looked up again as the page changes; several docks on one element take the widest; the
+ * element's own padding comes back after the last, unless the page changed it meanwhile. Returns the stop.
+ */
+export function pushForDock(find: () => Element | null, side: 'left' | 'right', width: number): () => void {
+  const key: PadKey = side === 'left' ? 'paddingLeft' : 'paddingRight'
+  const holder = {}
+  let el: HTMLElement | null = null
+  let release: (() => void) | null = null
+  const sync = () => {
+    const now = find()
+    const next = now instanceof HTMLElement ? now : null
+    if (next === el) return
+    release?.()
+    el = next
+    release = el ? holdPadding(el, key, holder, width) : null
+  }
+  sync()
+  const changes = typeof MutationObserver === 'function' ? new MutationObserver(sync) : null
+  changes?.observe(document.documentElement, { childList: true, subtree: true })
+  return () => {
+    changes?.disconnect()
+    release?.()
+    release = null
+    el = null
+  }
+}
+
+/** An sRGB colour's relative luminance (WCAG 2). */
+function luminance([r, g, b]: [number, number, number]): number {
+  const lin = (c: number) => {
+    const v = c / 255
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+  }
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+}
+
+/** A CSS colour as rgb, read by the browser (any CSS colour); null where there is no document or it is not one. */
+export function rgbOf(colour: string): [number, number, number] | null {
+  const hex = /^#?([0-9a-f]{6})$/i.exec(colour.trim())
+  if (hex) {
+    const n = Number.parseInt(hex[1]!, 16)
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+  }
+  if (typeof document === 'undefined' || !document.body) return null
+  const probe = document.createElement('span')
+  probe.style.color = ''
+  probe.style.color = colour
+  if (!probe.style.color) return null
+  probe.style.display = 'none'
+  document.body.append(probe)
+  const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(getComputedStyle(probe).color)
+  probe.remove()
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null
+}
+
+/** The launcher's label and focus ring on its colour: white or black, whichever reads better (white where unknown). */
+export function inkOn(colour: string): '#ffffff' | '#000000' {
+  const rgb = rgbOf(colour)
+  if (!rgb) return '#ffffff'
+  const l = luminance(rgb)
+  return 1.05 / (l + 0.05) >= (l + 0.05) / 0.05 ? '#ffffff' : '#000000'
 }
 
 /** The docked box's style: full height under its top, on its edge, never wider than the window (all of it on a phone). */

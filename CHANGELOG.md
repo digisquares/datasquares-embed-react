@@ -10,8 +10,11 @@
     (`dockTop`: its height in px, or the bar itself, a CSS selector, the element
     or a ref, whose bottom edge it follows, found again as the page changes),
     over the part of your page under it; `dockPush` makes room for it in an
-    element of your page, and `onDockChange` (`ds-dock-change`) says where it
-    is for a layout of your own;
+    element of your page (looked up again as the page changes; several docks
+    take the widest; your own padding comes back after, unless you changed it
+    meanwhile), and `onDockChange` (`ds-dock-change`) says where it is for a
+    layout of your own, and null when it stops showing (folded, moved, or the
+    chat gone); its bar is watched only while it shows;
     the whole width under the bar on a phone. The chat's Close folds it
     (`onOpenChange(false)`).
   - `layout="split"`: the conversation on the left and the result canvas on the
@@ -50,11 +53,16 @@
   hook's) goes back to the `defaultMode` you name, else the side panel when
   `views` has it.
 - A chat may ask only for full screen's way back, and for full screen only when
-  `views` is not set or has `fullscreen`.
+  `views` is not set or has `fullscreen`. A request for `panel` or `inline` from
+  a chat that is not in full screen is no longer obeyed (no DataSquares chat
+  page sends one).
 - `setMode('panel')` and `setMode('docked')` show the conversation; inline and
   full screen keep the layout.
-- A view of `side` opens nothing by itself, in the component and the element
-  alike (as `mode="docked"`): `open` opens it.
+- A chat that shows (inline or full screen) keeps showing when it moves to a
+  panel or a dock, by the person's switch, `setView`, a controlled `view` or
+  `mode`, or the element's attributes; a folded one stays folded. A view of
+  `side` at the start opens nothing by itself: `open` opens it. The component
+  and the element follow the same rule.
 - With your own launcher, focus goes back to the last thing of your page that
   had focus when the chat folds, however it got there.
 - On `<datasquares-chat>`, a switch cancelled by a later listener is followed by
@@ -71,6 +79,9 @@
 - `<datasquares-chat>`'s launcher had its own display rule, which beat the
   `hidden` attribute: it showed in every mode, over an inline or full-screen
   chat and over an open panel.
+- The launcher's label (and the element's focus ring) is white or black on its
+  colour, whichever reads better; it was white on any colour, 1.1:1 on a light
+  brand colour.
 
 ## 0.5.2
 

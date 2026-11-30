@@ -75,6 +75,7 @@ import {
   dockStyle,
   dockedWidth,
   fullScreenAllowed,
+  inkOn,
   layoutForMode,
   pushForDock,
   requestedPlace,
@@ -471,11 +472,20 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
   const goTo = useCallback(
     (next: { mode: ChatMode; layout: ChatLayout }) => {
       if (next.mode === mode && next.layout === layout) return
-      if ((next.mode === 'panel' || next.mode === 'docked') && !open) changeOpen(true)
       change(next)
     },
-    [mode, layout, open, change, changeOpen],
+    [mode, layout, change],
   )
+
+  // A chat that shows (inline or full screen) keeps showing when it moves to a panel or a dock — by the person's switch,
+  // setView, or your controlled `view` or `mode`; a folded one stays folded.
+  const placeBefore = useRef(mode)
+  useEffect(() => {
+    const was = placeBefore.current
+    placeBefore.current = mode
+    if ((mode === 'panel' || mode === 'docked') && was !== 'panel' && was !== 'docked' && !open) changeOpen(true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- on a change of place only
+  }, [mode])
 
   // The frame loads when the chat is first shown, and stays.
   const shown = !folds || open
@@ -631,6 +641,8 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
     if (!open && wasOpen.current) {
       if (launcherRef.current) launcherRef.current.focus()
       else if (lastOutside.current?.isConnected) lastOutside.current.focus()
+      // Nothing of the page to go back to: out of the folded chat, to the page itself.
+      else if (boxRef.current?.contains(document.activeElement)) (document.activeElement as HTMLElement | null)?.blur?.()
     }
     wasOpen.current = open
   }, [folds, open, iframeRef])
@@ -639,9 +651,9 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
   const { dockTop } = props
   const [dockTopPx, setDockTopPx] = useState(() => (typeof dockTop === 'number' && Number.isFinite(dockTop) ? Math.max(0, dockTop) : 0))
   useEffect(() => {
-    if (mode !== 'docked') return
+    if (mode !== 'docked' || !open) return
     return watchDockTop(dockTarget(dockTop), setDockTopPx)
-  }, [mode, dockTop])
+  }, [mode, open, dockTop])
 
   useImperativeHandle(
     ref,
@@ -707,18 +719,31 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
   // The dock's place on the page, for a layout of yours (`onDockChange`), and the room made for it (`dockPush`).
   const docked = mode === 'docked' && open
   const dockKey = docked ? `${dockSide}:${dockedWidth(dockWidthPx, narrow)}:${dockTopPx}` : ''
+  const toldDock = useRef('')
   useEffect(() => {
+    if (dockKey === toldDock.current) return
+    toldDock.current = dockKey
     const [edge, width, top] = dockKey.split(':')
     callbacks.current.onDockChange?.(dockKey ? { side: edge as ChatDock['side'], width: Number(width), top: Number(top) } : null)
   }, [dockKey])
+  useEffect(
+    () => () => {
+      if (toldDock.current) callbacks.current.onDockChange?.(null)
+    },
+    [],
+  )
   const { dockPush } = props
   useEffect(() => {
     if (!docked || narrow || !dockPush) return
-    return pushForDock(finderOf(dockPush)(), dockSide, dockedWidth(dockWidthPx, false))
+    return pushForDock(finderOf(dockPush), dockSide, dockedWidth(dockWidthPx, false))
   }, [docked, narrow, dockPush, dockSide, dockWidthPx])
   if (DEV && folds && props.launcher === false && props.open === undefined && !defaultOpen) {
-    warnOnce(warned, 'no-launcher', 'launcher={false}: nothing of ours opens the chat. Open it from your own button with `open` (and onOpenChange), or setOpen().', 'DataSquaresChat')
+    warnOnce(warned, 'no-launcher', 'launcher={false}: no launcher of ours shows; open the chat from your own button (`open` with onOpenChange, or setOpen()).', 'DataSquaresChat')
   }
+
+  // The launcher's label on its colour: white or black, whichever reads better (read in the browser: any CSS colour).
+  const [launcherInk, setLauncherInk] = useState<'#ffffff' | '#000000'>('#ffffff')
+  useEffect(() => setLauncherInk(inkOn(cssColour(primaryColor, '#111827'))), [primaryColor])
 
   let overlay: ReactNode = null
   if (status === 'loading') overlay = loadingFallback ?? null
@@ -745,7 +770,7 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
         border: 0,
         borderRadius: 999,
         background: cssColour(primaryColor, '#111827'),
-        color: '#ffffff',
+        color: launcherInk,
         font: '500 14px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
         boxShadow: shadow,
         cursor: 'pointer',
