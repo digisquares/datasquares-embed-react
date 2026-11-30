@@ -454,6 +454,16 @@ describe('the three modes on one frame', () => {
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(onModeChange).toHaveBeenLastCalledWith('inline')
   })
+
+  it('takes its own clicks in every mode, under a host rule that switches off fixed boxes (a toast library\'s)', () => {
+    const { rerender } = render(<DataSquaresChat baseUrl={BASE} getToken={getToken} mode="panel" />)
+    expect(launcher()!.style.pointerEvents).toBe('auto')
+    for (const mode of ['inline', 'fullscreen'] as const) {
+      rerender(<DataSquaresChat baseUrl={BASE} getToken={getToken} mode={mode} />)
+      const box = frame().closest<HTMLElement>('[data-ds-chat-mode]')!
+      expect(box.style.pointerEvents).toBe('auto')
+    }
+  })
 })
 
 describe('what the person is looking at', () => {

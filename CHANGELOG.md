@@ -18,6 +18,14 @@ Each is optional and checked field by field: a name that is not text of 1 to
 255 characters, or a `kept` other than `'latest'`, is left out and the rest of
 the chart arrives. Version 0.5.1 left these fields out.
 
+### Fixed
+
+- The chat takes its own clicks in every mode (its box and the panel's
+  launcher set `pointer-events: auto`). A host stylesheet rule that switches
+  off clicks on fixed boxes, such as a toast library's
+  `div[style*="position: fixed"][style*="z-index"]`, left a full-screen or
+  panel chat drawn but unable to take a click.
+
 ## 0.5.1
 
 ### Added

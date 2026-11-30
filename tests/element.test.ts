@@ -103,6 +103,15 @@ describe('<datasquares-chat>', () => {
     expect(frameOf(el)).not.toBeNull()
   })
 
+  it('takes its own clicks in every mode, under a host rule that switches off fixed boxes (a toast library\'s)', () => {
+    for (const mode of ['inline', 'fullscreen'] as const) {
+      const el = chat({ mode })
+      expect(frameOf(el)!.parentElement!.style.pointerEvents).toBe('auto')
+    }
+    const folded = chat()
+    expect(folded.shadowRoot!.querySelector<HTMLButtonElement>('button')!.style.pointerEvents).toBe('auto')
+  })
+
   it('a page that cancels ds-mode-change keeps the mode it chose', () => {
     const el = chat({ mode: 'inline' })
     el.addEventListener('ds-mode-change', (e) => e.preventDefault())

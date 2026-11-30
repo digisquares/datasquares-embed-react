@@ -536,6 +536,9 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
       overflow: 'hidden',
     }
   }
+  // A host stylesheet may switch off clicks on fixed boxes (a toast library's common rule matches
+  // `div[style*="position: fixed"][style*="z-index"]`); the chat takes its own clicks in every mode.
+  box = { ...box, pointerEvents: 'auto' }
   if (!shown) box = { ...box, display: 'none' }
 
   let overlay: ReactNode = null
@@ -567,6 +570,7 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
         font: '500 14px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
         boxShadow: shadow,
         cursor: 'pointer',
+        pointerEvents: 'auto',
       }}
     >
       <Sparkle />

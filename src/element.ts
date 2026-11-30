@@ -492,6 +492,7 @@ export class DataSquaresChatElement extends FrameElement {
     this.launcher.hidden = !(mode === 'panel' && !open)
     this.launcher.style.background = cssColour(this.getAttribute('primary-color'), '#111827')
     this.launcher.style.zIndex = z
+    this.launcher.style.pointerEvents = 'auto'
     this.launcher.style.left = side === 'left' ? '20px' : ''
     this.launcher.style.right = side === 'right' ? '20px' : ''
     this.launcher.innerHTML = SPARKLE
@@ -518,6 +519,9 @@ export class DataSquaresChatElement extends FrameElement {
         overflow: 'hidden',
       })
     }
+    // A host stylesheet may switch off clicks on fixed boxes (a toast library's common rule matches
+    // `div[style*="position: fixed"][style*="z-index"]`); the chat takes its own clicks in every mode.
+    s.pointerEvents = 'auto'
     if (!shown) s.display = 'none'
     if (mode === 'inline') {
       this.box.removeAttribute('role')
