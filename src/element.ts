@@ -43,10 +43,26 @@ import {
 } from './protocol.js'
 import { buildChatUrl, buildEmbedUrl, buildSessionEmbedUrl, embedOrigin, type EmbedFont, type EmbedMenuLayout } from './urls.js'
 import { DEFAULT_LOAD_TIMEOUT_MS, FrameChannel, type EmbedError, type EmbedStatus } from './frame-channel.js'
-import { DEFAULT_DOCK_WIDTH, dockStyle, dockTopOf, requestedPlace, setModeCommand, startedFullScreenBack, watchDockTop, type ChatPlaceBefore } from './chat-views.js'
+import {
+  DEFAULT_DOCK_WIDTH,
+  dockStyle,
+  dockTopOf,
+  dockedWidth,
+  fullScreenAllowed,
+  layoutForMode,
+  pushForDock,
+  pxOf,
+  requestedPlace,
+  selectorFinder,
+  setModeCommand,
+  startedFullScreenBack,
+  watchDockTop,
+  type ChatPlaceBefore,
+} from './chat-views.js'
 
 export type { ChatChart, ChatColumnFormat, ChatContext, ChatCreditsLow, ChatDateGrain, ChatLayout, ChatMode, ChatTable, ChatView, EmbedFilter, EmbedMenuItem, EmbedState } from './protocol.js'
 export type { EmbedError, EmbedStatus } from './frame-channel.js'
+export type { ChatDock } from './chat-views.js'
 
 /** A base to extend where custom elements exist; a stand-in class elsewhere, so importing on a server never throws. */
 const ElementBase: typeof HTMLElement = typeof HTMLElement === 'undefined' ? (class {} as unknown as typeof HTMLElement) : HTMLElement
@@ -262,7 +278,8 @@ const placeOf = (m: string | null): ChatPlaceBefore['mode'] => (m === 'inline' |
  * `fullscreen`), `layout` (`conversation` default, `split`), `view` (`side`, `fullscreen` or `split`: a place and a
  * layout at once), `views` (the views the person may pick in the chat's heading, e.g. `"side fullscreen split"`),
  * `open` (a panel or dock open), `launcher="false"` (your page draws its own launcher), `dock-side` (`right`, `left`),
- * `dock-width` (px, default 420), `dock-top` (px, or a CSS selector of the bar to sit under), `scope`, `item`,
+ * `dock-width` (px, default 420), `dock-top` (px, or a CSS selector of the bar to sit under), `dock-push` (a CSS
+ * selector of the element to make room in), `scope`, `item`,
  * `standalone` (the analyst alone), `chat-title`, `greeting`, `placeholder`, `suggestions` (a JSON array, or one a
  * line), `conversation`, `theme`, `primary-color`, `logo-url`, `background`, `font`, `launcher-label`, `position`
  * (`bottom-right`, `bottom-left`), `panel-width`, `panel-height`, `height` (inline), `z-index`, `load-timeout`,
@@ -270,7 +287,7 @@ const placeOf = (m: string | null): ChatPlaceBefore['mode'] => (m === 'inline' |
  * `layout`, `view`, `views`, `open`, `status`, `error`. Methods: `ask`, `newConversation`, `openConversation`,
  * `setMode`, `setView`, `setOpen`, `setContext`, `reload`. Events: `ds-ready`, `ds-answer`, `ds-feedback`, `ds-saved`,
  * `ds-follow-up`, `ds-conversation-change`, `ds-limit`, `ds-mode-change`, `ds-layout-change` and `ds-view-change`
- * (cancelable when the person switched in the chat: the switch is undone), `ds-open-change`, `ds-error`,
+ * (cancelable when the person switched in the chat: the switch is undone), `ds-dock-change`, `ds-open-change`, `ds-error`,
  * `ds-status-change`.
  */
 export class DataSquaresChatElement extends FrameElement {
@@ -285,6 +302,7 @@ export class DataSquaresChatElement extends FrameElement {
     'dock-side',
     'dock-width',
     'dock-top',
+    'dock-push',
     'position',
     'panel-width',
     'panel-height',
@@ -302,7 +320,15 @@ export class DataSquaresChatElement extends FrameElement {
   /** The `ds:set-mode` the chat last heard (as text): a new one is sent when it changes, or to a new page. */
   private sentMode = ''
   private wasOpen = false
-  private opener: HTMLElement | null = null
+  /** The last thing of the page that had focus outside the chat: where focus goes when a dock or panel folds. */
+  private lastOutside: HTMLElement | null = null
+  private readonly onFocusIn = (e: FocusEvent) => {
+    const t = e.target
+    if (t instanceof HTMLElement && t !== this && t !== document.body) this.lastOutside = t
+  }
+  /** The room made for the dock (`dock-push`), undone when it closes. */
+  private unpush: { key: string; undo: () => void } | null = null
+  private dockSent = ''
   /** While a switch sets several attributes: one layout at its end. */
   private applying = false
   private savedOverflow: string | null = null
@@ -408,9 +434,12 @@ export class DataSquaresChatElement extends FrameElement {
       this.narrow.addEventListener?.('change', this.onNarrow)
     }
     window.addEventListener('keydown', this.onKey)
-    // A `view` names the place and the layout at once.
+    this.ownerDocument.addEventListener('focusin', this.onFocusIn)
+    const active = this.ownerDocument.activeElement
+    if (active instanceof HTMLElement && active !== this && active !== this.ownerDocument.body) this.lastOutside = active
+    // A `view` names the place and the layout at once. It opens nothing, as `mode` does not: `open` does.
     const view = this.getAttribute('view')
-    if (isChatView(view)) this.applyPlace(CHAT_VIEWS[view], false)
+    if (isChatView(view)) this.applyPlace(CHAT_VIEWS[view], false, false)
     const mode = this.mode
     this.backTo = mode === 'fullscreen' ? { mode: startedFullScreenBack(undefined, this.views), layout: 'conversation' } : { mode, layout: this.layout }
     this.wasOpen = this.open
@@ -425,6 +454,8 @@ export class DataSquaresChatElement extends FrameElement {
     this.unfollow = null
     this.dockWatch?.stop()
     this.dockWatch = null
+    this.pushDock(null)
+    this.ownerDocument.removeEventListener('focusin', this.onFocusIn)
     this.lockScroll(false)
     super.disconnectedCallback()
     this.box?.replaceChildren()
@@ -440,6 +471,7 @@ export class DataSquaresChatElement extends FrameElement {
       return
     }
     if (name === 'mode' && after === 'fullscreen' && before !== 'fullscreen') this.backTo = { mode: placeOf(before), layout: this.layout }
+    if ((name === 'mode' || name === 'layout') && this.hasAttribute('view')) this.syncView()
     if (name === 'follows') this.follow()
     this.draw()
   }
@@ -463,9 +495,9 @@ export class DataSquaresChatElement extends FrameElement {
     this.post({ type: 'ds:open-conversation', version: EMBED_PROTOCOL_VERSION, conversationId })
   }
 
-  /** Show the chat in another place (its layout stays). */
+  /** Show the chat in another place (inline and full screen keep the layout; a panel or a dock shows the conversation). */
   setMode(next: ChatMode): void {
-    if (CHAT_MODES.has(next)) this.goTo({ mode: next, layout: this.layout }, false)
+    if (CHAT_MODES.has(next)) this.goTo({ mode: next, layout: layoutForMode(next, this.layout) }, false)
   }
 
   /** Show one of the named views: `side`, `fullscreen` or `split` (whether or not the person may pick it). */
@@ -504,26 +536,46 @@ export class DataSquaresChatElement extends FrameElement {
     if (next.mode !== was.mode) events.push(['ds-mode-change', { mode: next.mode }])
     if (next.layout !== was.layout) events.push(['ds-layout-change', { layout: next.layout }])
     if (view !== chatViewOf(was.mode, was.layout)) events.push(['ds-view-change', { view }])
-    if (fromChat && events.some(([name, detail]) => !this.emit(name, detail, true))) return
+    if (fromChat) {
+      // Each is cancelable; one cancelled undoes the switch, and the listeners that heard the ones before it hear
+      // where the chat stayed.
+      const heard: string[] = []
+      for (const [name, detail] of events) {
+        if (!this.emit(name, detail, true)) {
+          const stayed: Record<string, unknown> = { 'ds-mode-change': { mode: was.mode }, 'ds-layout-change': { layout: was.layout }, 'ds-view-change': { view: chatViewOf(was.mode, was.layout) } }
+          for (const h of heard) this.emit(h, stayed[h])
+          return
+        }
+        heard.push(name)
+      }
+    }
     this.applyPlace(next, true)
     if (!fromChat) for (const [name, detail] of events) this.emit(name, detail)
   }
 
-  /** Set the place and layout attributes (and open a place that folds) with one layout at the end. */
-  private applyPlace(next: { mode: ChatMode; layout: ChatLayout }, draw: boolean): void {
+  /** The `view` attribute, when the page set one, says the view shown (none: removed). */
+  private syncView(): void {
+    const was = this.applying
+    this.applying = true
+    try {
+      const view = chatViewOf(this.mode, this.layout)
+      if (view) this.setAttribute('view', view)
+      else this.removeAttribute('view')
+    } finally {
+      this.applying = was
+    }
+  }
+
+  /** Set the place and layout attributes (and open a place that folds, on a switch) with one layout at the end. */
+  private applyPlace(next: { mode: ChatMode; layout: ChatLayout }, draw: boolean, openFolds = true): void {
     const was = { mode: this.mode, layout: this.layout }
     if (next.mode === 'fullscreen' && was.mode !== 'fullscreen') this.backTo = { mode: was.mode, layout: was.layout }
     this.applying = true
     try {
-      if ((next.mode === 'panel' || next.mode === 'docked') && !this.open) this.open = true
+      if (openFolds && (next.mode === 'panel' || next.mode === 'docked') && !this.open) this.open = true
       if (was.mode !== next.mode) this.mode = next.mode
       if (was.layout !== next.layout) this.layout = next.layout
-      // The `view` attribute, when the page set one, says the view shown.
-      if (this.hasAttribute('view')) {
-        const view = chatViewOf(next.mode, next.layout)
-        if (view) this.setAttribute('view', view)
-        else this.removeAttribute('view')
-      }
+      if (this.hasAttribute('view')) this.syncView()
     } finally {
       this.applying = false
     }
@@ -589,8 +641,14 @@ export class DataSquaresChatElement extends FrameElement {
       case 'ds:mode-request':
         if (msg.mode === 'minimized') {
           if (this.folds()) this.open = false
-        } else if (msg.mode === 'fullscreen') this.goTo({ mode: 'fullscreen', layout: this.layout })
-        else this.goTo(requestedPlace(msg.mode, this.mode, this.backTo))
+        } else if (msg.mode === 'fullscreen') {
+          // The chat's own Full screen: a page that names views allows it only with `fullscreen` among them.
+          if (fullScreenAllowed(this.views)) this.goTo({ mode: 'fullscreen', layout: this.layout })
+        } else {
+          // Only full screen's way back: a chat asks for no other place.
+          const back = requestedPlace(msg.mode, this.mode, this.backTo)
+          if (back) this.goTo(back)
+        }
         break
       case 'ds:view-request':
         // Only a view the page allows: the chat offers no other, and a frame's word is no more than that.
@@ -608,9 +666,17 @@ export class DataSquaresChatElement extends FrameElement {
     if (key === null) return
     const stop = watchDockTop(dockTopOf(key, this.ownerDocument), (px) => {
       this.dockTopPx = px
-      if (this.mode === 'docked') this.box.style.top = `${px}px`
+      if (this.mode === 'docked') {
+        this.box.style.top = `${px}px`
+        if (this.open) this.tellDock({ side: this.dockSideNow(), width: dockedWidth(pxOf(this.getAttribute('dock-width')) > 0 ? pxOf(this.getAttribute('dock-width')) : DEFAULT_DOCK_WIDTH, this.narrow?.matches === true), top: px })
+      }
     })
     this.dockWatch = { key, stop }
+  }
+
+  private dockSideNow(): 'left' | 'right' {
+    const a = this.getAttribute('dock-side')
+    return a === 'left' || a === 'right' ? a : this.getAttribute('position') === 'bottom-left' ? 'left' : 'right'
   }
 
   /** Draw the launcher and the box for the mode, load the frame on first show, and tell the chat its mode. */
@@ -621,8 +687,7 @@ export class DataSquaresChatElement extends FrameElement {
     const folds = this.folds()
     const shown = !folds || open
     const z = String(intOf(this.getAttribute('z-index'), 2147483000))
-    const dockSideAttr = this.getAttribute('dock-side')
-    const dockSide = dockSideAttr === 'left' || dockSideAttr === 'right' ? dockSideAttr : this.getAttribute('position') === 'bottom-left' ? 'left' : 'right'
+    const dockSide = this.dockSideNow()
     const side = mode === 'docked' ? dockSide : this.getAttribute('position') === 'bottom-left' ? 'left' : 'right'
     const shadow = '0 12px 40px rgba(0, 0, 0, 0.18), 0 2px 8px rgba(0, 0, 0, 0.08)'
 
@@ -637,15 +702,16 @@ export class DataSquaresChatElement extends FrameElement {
     this.launcher.append(document.createTextNode(this.getAttribute('launcher-label') ?? 'Ask AI'))
 
     // The box, by mode.
+    const narrow = this.narrow?.matches === true
+    const widthAsked = pxOf(this.getAttribute('dock-width'))
+    const dockWidthPx = widthAsked > 0 ? widthAsked : DEFAULT_DOCK_WIDTH
     this.watchDock(mode === 'docked')
     const s = this.box.style
     s.cssText = ''
     if (mode === 'inline') Object.assign(s, { position: 'relative', width: '100%', height: cssSize(this.getAttribute('height'), '600px') })
     else if (mode === 'fullscreen') Object.assign(s, { position: 'fixed', inset: '0', zIndex: z })
-    else if (mode === 'docked') {
-      const width = intOf(this.getAttribute('dock-width'), DEFAULT_DOCK_WIDTH)
-      Object.assign(s, dockStyle(dockSide, width > 0 ? width : DEFAULT_DOCK_WIDTH, this.dockTopPx, this.narrow?.matches === true, z))
-    } else if (this.narrow?.matches) Object.assign(s, { position: 'fixed', left: '0', right: '0', bottom: '0', height: '85vh', zIndex: z, borderRadius: '16px 16px 0 0', boxShadow: shadow, overflow: 'hidden' })
+    else if (mode === 'docked') Object.assign(s, dockStyle(dockSide, dockWidthPx, this.dockTopPx, narrow, z))
+    else if (narrow) Object.assign(s, { position: 'fixed', left: '0', right: '0', bottom: '0', height: '85vh', zIndex: z, borderRadius: '16px 16px 0 0', boxShadow: shadow, overflow: 'hidden' })
     else {
       Object.assign(s, {
         position: 'fixed',
@@ -698,20 +764,36 @@ export class DataSquaresChatElement extends FrameElement {
     }
 
     // Focus follows a panel or a dock: into the chat when it opens; back to the launcher when it folds, or (with the
-    // page's own launcher) to what had focus when it opened.
+    // page's own launcher) to the last thing of the page that had focus, however the chat got here.
     if (folds) {
-      if (open && !this.wasOpen) {
-        const active = document.activeElement
-        this.opener = active instanceof HTMLElement && active !== document.body && active !== this ? active : null
-        this.iframe?.focus()
-      }
+      if (open && !this.wasOpen) this.iframe?.focus()
       if (!open && this.wasOpen) {
         if (!this.launcher.hidden) this.launcher.focus()
-        else if (this.opener?.isConnected) this.opener.focus()
+        else if (this.lastOutside?.isConnected) this.lastOutside.focus()
       }
     }
     if (open !== this.wasOpen && folds) this.emit('ds-open-change', { open })
     this.wasOpen = open
+
+    // The dock's place on the page (`ds-dock-change`), and the room made for it (`dock-push`; not on a phone).
+    const docked = mode === 'docked' && open
+    this.tellDock(docked ? { side: dockSide, width: dockedWidth(dockWidthPx, narrow), top: this.dockTopPx } : null)
+    const push = this.getAttribute('dock-push')
+    this.pushDock(docked && !narrow && push ? { selector: push, side: dockSide, width: dockedWidth(dockWidthPx, false) } : null)
+  }
+
+  private tellDock(dock: { side: 'left' | 'right'; width: number; top: number } | null): void {
+    const key = dock ? `${dock.side}:${dock.width}:${dock.top}` : ''
+    if (key === this.dockSent) return
+    this.dockSent = key
+    this.emit('ds-dock-change', { dock })
+  }
+
+  private pushDock(to: { selector: string; side: 'left' | 'right'; width: number } | null): void {
+    const key = to ? `${to.selector}|${to.side}|${to.width}` : ''
+    if ((this.unpush?.key ?? '') === key) return
+    this.unpush?.undo()
+    this.unpush = to ? { key, undo: pushForDock(selectorFinder(to.selector, this.ownerDocument)(), to.side, to.width) } : null
   }
   private lastSrc = ''
 

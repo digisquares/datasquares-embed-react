@@ -70,12 +70,31 @@ import {
 import { buildChatUrl, embedOrigin as originOf, type EmbedFont } from './urls.js'
 import { DEV, isInsecureRemote, warnOnce } from './dev.js'
 import { DEFAULT_LOAD_TIMEOUT_MS, useFrameBridge, type EmbedError, type EmbedStatus } from './frame-bridge.js'
-import { DEFAULT_DOCK_WIDTH, dockStyle, requestedPlace, setModeCommand, startedFullScreenBack, watchDockTop, type ChatPlaceBefore } from './chat-views.js'
+import {
+  DEFAULT_DOCK_WIDTH,
+  dockStyle,
+  dockedWidth,
+  fullScreenAllowed,
+  layoutForMode,
+  pushForDock,
+  requestedPlace,
+  selectorFinder,
+  setModeCommand,
+  startedFullScreenBack,
+  watchDockTop,
+  type ChatDock,
+  type ChatPlaceBefore,
+  type DockTopSource,
+} from './chat-views.js'
 
+export type { ChatDock } from './chat-views.js'
 export type { ChatChart, ChatColumnFormat, ChatContext, ChatCreditsLow, ChatDateGrain, ChatFeedbackReason, ChatLayout, ChatMode, ChatTable, ChatView, ChatVisualSource } from './protocol.js'
 
 /** What a docked chat sits under: the top bar's height in px, a CSS selector of it, the element, or a ref to it. */
 export type ChatDockTop = number | string | Element | RefObject<Element | null> | null
+
+/** An element of your page, as a CSS selector, the element, or a ref to it. */
+export type ChatPageElement = string | Element | RefObject<Element | null> | null
 
 /** What `onReady` hears: the menu the chat asks about (empty when it asks about one dashboard or report). */
 export interface ChatReadyInfo {
@@ -201,6 +220,14 @@ export interface DataSquaresChatProps {
    * selector, the element, or a ref to it), whose bottom edge it follows. Default: the top of the window.
    */
   dockTop?: ChatDockTop
+  /**
+   * 0.6: `docked`: the element of your page to make room in (its padding on the dock's side becomes the dock's width
+   * while the dock is open, and goes back after; not on a phone, where the dock takes the whole width). Without it the
+   * dock sits over the part of your page under it; `onDockChange` says where, for a layout of your own.
+   */
+  dockPush?: ChatPageElement
+  /** 0.6: the dock's place on the page while it shows (`{ side, width, top }`), and null when it does not. */
+  onDockChange?: (dock: ChatDock | null) => void
   /** A menu token: `view` keeps the chat on the item the session opens (`item`); default the whole menu. */
   scope?: 'view' | 'menu'
   /** A menu token: the item the session opens (its content id). */
@@ -282,7 +309,7 @@ export interface DataSquaresChatHandle {
   newConversation: () => void
   /** Open one of the person's earlier conversations. */
   openConversation: (conversationId: string) => void
-  /** Show the chat in another place (its layout stays). */
+  /** Show the chat in another place (inline and full screen keep the layout; a panel or a dock shows the conversation). */
   setMode: (mode: ChatMode) => void
   /** 0.6: show one of the named views (any of the three, whether or not the person may pick it). */
   setView: (view: ChatView) => void
@@ -294,19 +321,18 @@ export interface DataSquaresChatHandle {
   reload: () => void
 }
 
-/** A dock's `top` as watchDockTop takes it: a selector found in the document, a ref's element. */
-function dockTarget(top: ChatDockTop | undefined): number | Element | null {
+/** An element of the page, found when needed: a selector looked up again each time, an element, a ref's element. */
+function finderOf(target: Exclude<ChatPageElement, null> ): () => Element | null {
+  if (typeof target === 'string') return selectorFinder(target, document)
+  if (typeof Element !== 'undefined' && target instanceof Element) return () => target
+  return () => (target as RefObject<Element | null>).current ?? null
+}
+
+/** A dock's `top` as watchDockTop takes it. */
+function dockTarget(top: ChatDockTop | undefined): DockTopSource {
   if (top === undefined || top === null) return null
   if (typeof top === 'number') return Number.isFinite(top) ? top : null
-  if (typeof top === 'string') {
-    try {
-      return document.querySelector(top)
-    } catch {
-      return null
-    }
-  }
-  if (typeof Element !== 'undefined' && top instanceof Element) return top
-  return (top as RefObject<Element | null>).current ?? null
+  return finderOf(top)
 }
 
 /** Commands of these kinds replace a waiting one of the same kind. */
@@ -399,7 +425,7 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
   const embedOrigin = useMemo(() => originOf(baseUrl), [baseUrl])
   if (typeof getToken !== 'function') throw new Error("DataSquaresChat: pass getToken (each person's signed token, from your server).")
   if (DEV && isInsecureRemote(baseUrl)) {
-    warnOnce(warned, 'http', `baseUrl ${embedOrigin} is plain http: tokens would cross the network unencrypted. Use https outside local development.`)
+    warnOnce(warned, 'http', `baseUrl ${embedOrigin} is plain http: tokens would cross the network unencrypted. Use https outside local development.`, 'DataSquaresChat')
   }
 
   // ── Place, layout and open: the host's when it controls them (a view wins), else the component's ──
@@ -408,7 +434,7 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
   const [ownLayout, setOwnLayout] = useState<ChatLayout>(first.layout)
   const [ownOpen, setOwnOpen] = useState(defaultOpen)
   const preset = props.view && isChatView(props.view) ? CHAT_VIEWS[props.view] : null
-  if (DEV && preset && (props.mode !== undefined || props.layout !== undefined)) warnOnce(warned, 'view-mode', '`view` wins over `mode` and `layout`: pass one or the other.')
+  if (DEV && preset && (props.mode !== undefined || props.layout !== undefined)) warnOnce(warned, 'view-mode', '`view` wins over `mode` and `layout`: pass one or the other.', 'DataSquaresChat')
   const mode = preset?.mode ?? props.mode ?? ownMode
   const layout = preset?.layout ?? props.layout ?? ownLayout
   const open = props.open ?? ownOpen
@@ -434,8 +460,10 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
   }, [])
   // Full screen's way back: the place and layout it was entered from, whoever switched (the person, or a host
   // controlling `mode`).
-  const [before, setBefore] = useState<ChatPlaceBefore>(
-    first.mode !== 'fullscreen' ? { mode: first.mode, layout: first.layout } : { mode: startedFullScreenBack(defaultMode, props.views), layout: 'conversation' },
+  // A chat that starts in full screen (a default view, or a host's controlled mode or view) goes back to the place
+  // named, else the dock when the side panel is allowed.
+  const [before, setBefore] = useState<ChatPlaceBefore>(() =>
+    mode !== 'fullscreen' ? { mode, layout } : { mode: startedFullScreenBack(props.defaultMode, views), layout: 'conversation' },
   )
   useEffect(() => {
     if (mode !== 'fullscreen') setBefore((b) => (b.mode === mode && b.layout === layout ? b : { mode, layout }))
@@ -506,8 +534,14 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
         const now = current.current
         if (msg.mode === 'minimized') {
           if (now.mode === 'panel' || now.mode === 'docked') changeOpen(false)
-        } else if (msg.mode === 'fullscreen') goToRef.current({ mode: 'fullscreen', layout: now.layout })
-        else goToRef.current(requestedPlace(msg.mode, now.mode, beforeRef.current))
+        } else if (msg.mode === 'fullscreen') {
+          // The chat's own Full screen: a host that names views allows it only with `fullscreen` among them.
+          if (fullScreenAllowed(viewsRef.current)) goToRef.current({ mode: 'fullscreen', layout: now.layout })
+        } else {
+          // Only full screen's way back: a chat asks for no other place.
+          const back = requestedPlace(msg.mode, now.mode, beforeRef.current)
+          if (back) goToRef.current(back)
+        }
         break
       }
       case 'ds:view-request':
@@ -546,7 +580,7 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
   // What the person is looking at: the `context` prop by its contents, or the latest setContext(); a new page in the
   // frame hears it again.
   const warnContext = useCallback((text: string) => {
-    if (DEV) warnOnce(warned, text, text)
+    if (DEV) warnOnce(warned, text, text, 'DataSquaresChat')
   }, [warned])
   const contextRef = useRef<ChatContext | null | undefined>(undefined)
   const contextKey = props.context === undefined ? undefined : JSON.stringify(props.context)
@@ -575,20 +609,28 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
   }, [mode])
 
   // Focus follows a panel or a dock: into the chat when it opens; back to the launcher when it folds, or (with your own
-  // launcher) to what had focus when it opened.
+  // launcher) to the last thing of your page that had focus — however the chat got here (a dock reached from full
+  // screen too).
   const launcherRef = useRef<HTMLButtonElement | null>(null)
+  const boxRef = useRef<HTMLDivElement | null>(null)
   const wasOpen = useRef(open)
-  const opener = useRef<HTMLElement | null>(null)
+  const lastOutside = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    const onFocus = (e: FocusEvent) => {
+      const t = e.target
+      if (t instanceof HTMLElement && t !== document.body && !boxRef.current?.contains(t) && t !== launcherRef.current) lastOutside.current = t
+    }
+    const active = document.activeElement
+    if (active instanceof HTMLElement && active !== document.body && !boxRef.current?.contains(active)) lastOutside.current = active
+    document.addEventListener('focusin', onFocus)
+    return () => document.removeEventListener('focusin', onFocus)
+  }, [])
   useEffect(() => {
     if (!folds) return
-    if (open && !wasOpen.current) {
-      const active = document.activeElement
-      opener.current = active instanceof HTMLElement && active !== document.body ? active : null
-      iframeRef.current?.focus()
-    }
+    if (open && !wasOpen.current) iframeRef.current?.focus()
     if (!open && wasOpen.current) {
       if (launcherRef.current) launcherRef.current.focus()
-      else if (opener.current?.isConnected) opener.current.focus()
+      else if (lastOutside.current?.isConnected) lastOutside.current.focus()
     }
     wasOpen.current = open
   }, [folds, open, iframeRef])
@@ -608,7 +650,7 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
         const q = question.trim()
         if (!q) return
         if (DEV && q.length > MAX_CHAT_QUESTION_CHARS) {
-          warnOnce(warned, 'ask-long', `ask(): a question is at most ${MAX_CHAT_QUESTION_CHARS} characters; the chat ignores a longer one.`)
+          warnOnce(warned, 'ask-long', `ask(): a question is at most ${MAX_CHAT_QUESTION_CHARS} characters; the chat ignores a longer one.`, 'DataSquaresChat')
         }
         const at = current.current.mode
         if (at === 'panel' || at === 'docked') changeOpen(true)
@@ -616,10 +658,10 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
       },
       newConversation: () => post({ type: 'ds:new-conversation', version: EMBED_PROTOCOL_VERSION }),
       openConversation: (conversationId) => post({ type: 'ds:open-conversation', version: EMBED_PROTOCOL_VERSION, conversationId }),
-      setMode: (next) => goToRef.current({ mode: next, layout: current.current.layout }),
+      setMode: (next) => goToRef.current({ mode: next, layout: layoutForMode(next, current.current.layout) }),
       setView: (next) => {
         if (isChatView(next)) goToRef.current(CHAT_VIEWS[next])
-        else if (DEV) warnOnce(warned, 'set-view', `setView(): the views are side, fullscreen and split (got ${JSON.stringify(next)}).`)
+        else if (DEV) warnOnce(warned, 'set-view', `setView(): the views are side, fullscreen and split (got ${JSON.stringify(next)}).`, 'DataSquaresChat')
       },
       setContext: (next) => {
         contextRef.current = boundedContext(next, warnContext)
@@ -636,13 +678,11 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
   const dockSide = props.dockSide === 'left' || props.dockSide === 'right' ? props.dockSide : position === 'bottom-left' ? 'left' : 'right'
   const side = mode === 'docked' ? dockSide : position === 'bottom-left' ? 'left' : 'right'
   const shadow = '0 12px 40px rgba(0, 0, 0, 0.18), 0 2px 8px rgba(0, 0, 0, 0.08)'
+  const dockWidthPx = typeof props.dockWidth === 'number' && props.dockWidth > 0 ? props.dockWidth : DEFAULT_DOCK_WIDTH
   let box: CSSProperties
   if (mode === 'inline') box = { position: 'relative', width: '100%', height }
   else if (mode === 'fullscreen') box = { position: 'fixed', inset: 0, zIndex }
-  else if (mode === 'docked') {
-    const width = typeof props.dockWidth === 'number' && props.dockWidth > 0 ? props.dockWidth : DEFAULT_DOCK_WIDTH
-    box = dockStyle(dockSide, width, dockTopPx, narrow, zIndex) as CSSProperties
-  }
+  else if (mode === 'docked') box = dockStyle(dockSide, dockWidthPx, dockTopPx, narrow, zIndex) as CSSProperties
   else if (narrow) box = { position: 'fixed', left: 0, right: 0, bottom: 0, height: '85vh', zIndex, borderRadius: '16px 16px 0 0', boxShadow: shadow, overflow: 'hidden' }
   else {
     box = {
@@ -663,6 +703,22 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
   // `div[style*="position: fixed"][style*="z-index"]`); the chat takes its own clicks in every mode.
   box = { ...box, pointerEvents: 'auto' }
   if (!shown) box = { ...box, display: 'none' }
+
+  // The dock's place on the page, for a layout of yours (`onDockChange`), and the room made for it (`dockPush`).
+  const docked = mode === 'docked' && open
+  const dockKey = docked ? `${dockSide}:${dockedWidth(dockWidthPx, narrow)}:${dockTopPx}` : ''
+  useEffect(() => {
+    const [edge, width, top] = dockKey.split(':')
+    callbacks.current.onDockChange?.(dockKey ? { side: edge as ChatDock['side'], width: Number(width), top: Number(top) } : null)
+  }, [dockKey])
+  const { dockPush } = props
+  useEffect(() => {
+    if (!docked || narrow || !dockPush) return
+    return pushForDock(finderOf(dockPush)(), dockSide, dockedWidth(dockWidthPx, false))
+  }, [docked, narrow, dockPush, dockSide, dockWidthPx])
+  if (DEV && folds && props.launcher === false && props.open === undefined && !defaultOpen) {
+    warnOnce(warned, 'no-launcher', 'launcher={false}: nothing of ours opens the chat. Open it from your own button with `open` (and onOpenChange), or setOpen().', 'DataSquaresChat')
+  }
 
   let overlay: ReactNode = null
   if (status === 'loading') overlay = loadingFallback ?? null
@@ -705,6 +761,7 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
     <>
       {launcher}
       <div
+        ref={boxRef}
         id={panelId}
         className={className}
         style={{ ...box, ...style, ...(shown ? {} : { display: 'none' }) }}

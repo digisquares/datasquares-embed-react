@@ -340,7 +340,7 @@ carries on across a switch):
 | `mode` | |
 |---|---|
 | `panel` (default) | A launcher button in a corner (`position`, `launcherLabel`, your `primaryColor`) opens a floating panel (`panelWidth` × `panelHeight`); on a phone-narrow window, a sheet from the bottom. The chat's Minimize folds it back. |
-| `docked` (0.6) | A full-height panel on the right or left edge of the window (`dockSide`, `dockWidth`, default 420 px), under your top bar (`dockTop`), with your page usable beside it; on a phone it takes the whole width under the bar. The chat's Close folds it. |
+| `docked` (0.6) | A full-height panel on the right or left edge of the window (`dockSide`, `dockWidth`, default 420 px), under your top bar (`dockTop`). It sits over the part of your page under it, and the rest stays usable; `dockPush` makes room for it instead, or `onDockChange` tells your own layout where it is. On a phone it takes the whole width under the bar. The chat's Close folds it. |
 | `inline` | It fills a box of your page (`height`). |
 | `fullscreen` | It covers the window; the chat's Exit and Esc go back to where it came from. |
 
@@ -407,7 +407,9 @@ function Analyst() {
 | `views` | The views the person may pick in the chat's heading, in order. Not set: no switch, and the chat's own Full screen control as in 0.5. `[]`: neither. |
 | `view`, `defaultView`, `onViewChange` | The view shown (controlled), the first one, and each change (`null`: an inline box or a panel). A `view` wins over `mode` and `layout`. |
 | `layout`, `defaultLayout`, `onLayoutChange` | `conversation` (default) or `split`, for a place of your own (a wide inline box: `mode="inline" layout="split"`). |
-| `dockSide`, `dockWidth`, `dockTop` | A dock's edge (default `position`'s side, else right), its width in px (default 420), and what it sits under: your top bar's height in px, or the bar itself (a CSS selector, the element, or a ref), whose bottom edge it follows as the page moves. |
+| `dockSide`, `dockWidth`, `dockTop` | A dock's edge (default `position`'s side, else right), its width in px (default 420), and what it sits under: your top bar's height in px, or the bar itself (a CSS selector, the element, or a ref), whose bottom edge it follows as the page moves (a selector is looked up again, so a bar added after the chat is found). |
+| `dockPush` | An element of your page (a CSS selector, the element, or a ref) whose padding on the dock's side becomes the dock's width while the dock is open, and goes back after, so nothing of your page sits under it. Not on a phone, where the dock takes the whole width. |
+| `onDockChange` | The dock's place while it shows, `{ side, width, top }`, and `null` when it does not: for a layout of your own instead of `dockPush`. |
 | `launcher` | `false`: none of our launchers shows for a folded panel or dock; open it from your own button (`open`, `setOpen()`). Focus goes back to your button when it folds. |
 
 Customers' apps see no SQL and no Save to dashboard on the canvas; a chat for
@@ -708,7 +710,8 @@ goes in an address.
 | `token-url` | Your token route (or the `getToken` property). |
 | `mode`, `open` | `panel` (default), `inline`, `docked` or `fullscreen`; `open` opens a panel or a dock. The element updates them when the person switches in the chat. |
 | `view`, `views`, `layout` | The view shown (`side`, `fullscreen`, `split`), the views the person may pick (`views="side fullscreen split"`; empty: none), and `conversation` or `split` for a place of your own. |
-| `dock-side`, `dock-width`, `dock-top` | A dock's edge, width (px), and what it sits under: px, or a CSS selector of your top bar (`dock-top="#app-bar"`). |
+| `dock-side`, `dock-width`, `dock-top` | A dock's edge, width (`460` or `460px`), and what it sits under: px, or a CSS selector of your top bar (`dock-top="#app-bar"`). |
+| `dock-push` | A CSS selector of the element to make room in while the dock is open (as `dockPush`). |
 | `launcher` | `launcher="false"`: your page draws its own launcher. |
 | `follows` | The id of a `<datasquares-embed>` on the page: the menu item it shows and the filters the person sets become the chat's context. |
 | `chat-title`, `greeting`, `placeholder` | The chat's heading, what it says first, the question field's placeholder (`title` is HTML's own tooltip attribute, so the heading is `chat-title`). |
@@ -725,7 +728,7 @@ property), `reload()`. Properties: `status`, `error`.
 Events (each a bubbling `CustomEvent` whose `detail` is what the React callback
 gets): `ds-ready`, `ds-answer`, `ds-feedback`, `ds-saved`, `ds-follow-up`,
 `ds-conversation-change`, `ds-limit`, `ds-mode-change`, `ds-view-change`,
-`ds-layout-change`, `ds-open-change`,
+`ds-layout-change`, `ds-dock-change`, `ds-open-change`,
 `ds-error`, `ds-status-change`. `ds-answer`'s `detail` carries `charts` and
 `tables` (with their formats) when the answer showed any, and `creditsLow`
 while the organization is running low on AI credits; `ds-limit`'s carries

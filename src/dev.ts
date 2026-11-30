@@ -15,11 +15,11 @@ function isDevelopment(): boolean {
 
 export const DEV = isDevelopment()
 
-/** Warn once per `seen` set and key, in development only. */
-export function warnOnce(seen: Set<string>, key: string, message: string): void {
+/** Warn once per `seen` set and key, in development only, under the name of the component that warns. */
+export function warnOnce(seen: Set<string>, key: string, message: string, name = 'DataSquaresEmbed'): void {
   if (!DEV || seen.has(key)) return
   seen.add(key)
-  console.warn(`[DataSquaresEmbed] ${message}`)
+  console.warn(`[${name}] ${message}`)
 }
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])

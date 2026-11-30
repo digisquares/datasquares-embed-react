@@ -30,61 +30,105 @@ export function setModeCommand(mode: ChatMode, layout: ChatLayout, before: ChatP
 }
 
 /**
- * Where a request from the chat goes when it names a place: full screen's way back is the place and layout it was
- * entered from (a 0.5 chat, told `panel` for a dock, asks for `panel`: that is the dock).
+ * Where a request from the chat that names a place goes. Only full screen's way back is obeyed: from full screen, any
+ * place the chat asks for is the place and layout it was entered from (a 0.5 chat, told `panel` for a dock, asks for
+ * `panel`: that is the dock). A chat that is not in full screen has no place to ask for: null (ignored).
  */
-export function requestedPlace(requested: Exclude<ChatMode, 'fullscreen'>, current: ChatMode, before: ChatPlaceBefore): ChatPlaceBefore {
-  if (current === 'fullscreen' && (requested === before.mode || (requested === 'panel' && before.mode === 'docked'))) return before
-  return { mode: requested, layout: 'conversation' }
+export function requestedPlace(_requested: Exclude<ChatMode, 'fullscreen'>, current: ChatMode, before: ChatPlaceBefore): ChatPlaceBefore | null {
+  return current === 'fullscreen' ? before : null
+}
+
+/** Whether the chat's own Full screen control may be obeyed: always for a host that names no views, else when allowed. */
+export function fullScreenAllowed(views: readonly ChatView[] | undefined): boolean {
+  return !views || views.includes('fullscreen')
+}
+
+/** The layout a host's `setMode()` keeps: a panel or a dock shows the conversation; inline and full screen keep theirs. */
+export function layoutForMode(mode: ChatMode, layout: ChatLayout): ChatLayout {
+  return mode === 'panel' || mode === 'docked' ? 'conversation' : layout
 }
 
 /**
- * Where a chat that starts in full screen goes back to: the place you named first (`defaultMode`, inline or docked),
- * else the dock when the person may pick the side panel, else a panel.
+ * Where a chat that starts in full screen goes back to: the place you named (`defaultMode`), else the dock when the
+ * person may pick the side panel, else a panel.
  */
 export function startedFullScreenBack(defaultMode: ChatMode | undefined, views: readonly ChatView[] | undefined): ChatPlaceBefore['mode'] {
-  if (defaultMode === 'inline' || defaultMode === 'docked') return defaultMode
+  if (defaultMode && defaultMode !== 'fullscreen') return defaultMode
   return views?.includes('side') ? 'docked' : 'panel'
-}
-
-/** The dock's edge and width, and what it sits under. */
-export interface DockOptions {
-  side: 'left' | 'right'
-  width: number
-  /** The top bar's height in px, or the element the dock sits under (its bottom edge, followed as the page moves). */
-  top: number | Element | null
 }
 
 /** The default dock width, px. */
 export const DEFAULT_DOCK_WIDTH = 420
 
-/** A dock `top` from an attribute: a number of px, else a CSS selector of the element to sit under. */
-export function dockTopOf(value: string | null, doc: Document): number | Element | null {
-  if (!value) return null
+/** A dock's place on the page, as `onDockChange` and `ds-dock-change` tell it: its edge, its drawn width and its top. */
+export interface ChatDock {
+  side: 'left' | 'right'
+  /** The px it covers from its edge (all of the window on a phone). */
+  width: number
+  /** The px from the window's top it starts at (under your bar). */
+  top: number
+}
+
+/** What a dock sits under: px, or a function that finds the element now (found again as the page changes). */
+export type DockTopSource = number | (() => Element | null) | null
+
+/** A px count from an attribute: `460` or `460px`; NaN otherwise. */
+export function pxOf(value: string | null): number {
+  if (!value) return Number.NaN
   const t = value.trim()
-  if (/^\d+(\.\d+)?(px)?$/.test(t)) return Number.parseFloat(t)
-  try {
-    return doc.querySelector(t)
-  } catch {
-    return null
+  return /^\d+(\.\d+)?(px)?$/.test(t) ? Number.parseFloat(t) : Number.NaN
+}
+
+/** A finder of the element a CSS selector names (null for one that is not valid). */
+export function selectorFinder(selector: string, doc: Document): () => Element | null {
+  return () => {
+    try {
+      return doc.querySelector(selector)
+    } catch {
+      return null
+    }
   }
 }
 
+/** A dock `top` from an attribute: a number of px, else a CSS selector of the element to sit under. */
+export function dockTopOf(value: string | null, doc: Document): DockTopSource {
+  if (!value || !value.trim()) return null
+  const px = pxOf(value)
+  return Number.isFinite(px) ? px : selectorFinder(value.trim(), doc)
+}
+
+/** How often a dock checks where its bar is when nothing announced a change (a bar moved by its neighbours). */
+const DOCK_CHECK_MS = 500
+
 /**
- * Follows the bottom edge of the element a dock sits under (it may scroll away, or grow), and calls `onTop` with the
- * px the dock starts at (0 when the element is gone or above the window). A number is told once. Returns the stop.
+ * Follows the bottom edge of the element a dock sits under, and calls `onTop` with the px the dock starts at (0 when
+ * there is no such element, or it is above the window), each time it changes. The element is found again whenever the
+ * page changes (a bar added after the chat, or replaced), and measured on resize, scroll, its own resize, any change
+ * to the page, and every half second (a bar moved by what is above it). A number is told once. Returns the stop.
  */
-export function watchDockTop(top: number | Element | null, onTop: (px: number) => void): () => void {
+export function watchDockTop(top: DockTopSource, onTop: (px: number) => void): () => void {
   if (top === null || typeof top === 'number') {
     onTop(Math.max(0, top ?? 0))
     return () => {}
   }
-  const el = top
+  const find = top
+  let el: Element | null = null
+  let last = Number.NaN
   let frame = 0
+  const seen = typeof ResizeObserver === 'function' ? new ResizeObserver(() => later()) : null
   const measure = () => {
     frame = 0
-    const bottom = el.isConnected ? el.getBoundingClientRect().bottom : 0
-    onTop(Math.max(0, Math.round(bottom)))
+    const now = find()
+    if (now !== el) {
+      if (el) seen?.unobserve(el)
+      el = now
+      if (el) seen?.observe(el)
+    }
+    const px = el && el.isConnected ? Math.max(0, Math.round(el.getBoundingClientRect().bottom)) : 0
+    if (px !== last) {
+      last = px
+      onTop(px)
+    }
   }
   const later = () => {
     if (frame) return
@@ -93,13 +137,36 @@ export function watchDockTop(top: number | Element | null, onTop: (px: number) =
   measure()
   window.addEventListener('resize', later)
   window.addEventListener('scroll', later, { capture: true, passive: true })
-  const seen = typeof ResizeObserver === 'function' ? new ResizeObserver(later) : null
-  seen?.observe(el)
+  const changes = typeof MutationObserver === 'function' ? new MutationObserver(later) : null
+  changes?.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] })
+  const timer = setInterval(measure, DOCK_CHECK_MS)
   return () => {
     window.removeEventListener('resize', later)
     window.removeEventListener('scroll', later, { capture: true })
     seen?.disconnect()
+    changes?.disconnect()
+    clearInterval(timer)
     if (frame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame)
+  }
+}
+
+/** The px a dock covers: its width, never more than the window; all of it on a phone. */
+export function dockedWidth(width: number, narrow: boolean): number {
+  const view = typeof window !== 'undefined' ? window.innerWidth : width
+  return narrow ? view : Math.min(width, view || width)
+}
+
+/**
+ * Makes room for a dock (`dockPush`): pads the element's side the dock sits on by the dock's width, and gives the
+ * element's own padding back when undone. Not on a phone, where the dock takes the whole width.
+ */
+export function pushForDock(el: Element | null, side: 'left' | 'right', width: number): () => void {
+  if (!el || !(el instanceof HTMLElement)) return () => {}
+  const key = side === 'left' ? 'paddingLeft' : 'paddingRight'
+  const before = el.style[key]
+  el.style[key] = `${width}px`
+  return () => {
+    el.style[key] = before
   }
 }
 
@@ -113,6 +180,8 @@ export function dockStyle(side: 'left' | 'right', width: number, top: number, na
     [side]: '0',
     width: narrow ? '100vw' : `${width}px`,
     maxWidth: '100vw',
+    // The edge line is inside the width asked for.
+    boxSizing: 'border-box',
     zIndex: String(zIndex),
     boxShadow: side === 'left' ? '8px 0 32px rgba(0, 0, 0, 0.12)' : '-8px 0 32px rgba(0, 0, 0, 0.12)',
     [edge]: narrow ? '0' : '1px solid rgba(0, 0, 0, 0.08)',

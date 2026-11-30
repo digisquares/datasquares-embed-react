@@ -8,7 +8,10 @@
   - `mode="docked"`: a full-height panel on the right or left edge of the
     window (`dockSide`, `dockWidth`, default 420 px), under your top bar
     (`dockTop`: its height in px, or the bar itself, a CSS selector, the element
-    or a ref, whose bottom edge it follows), with your page usable beside it;
+    or a ref, whose bottom edge it follows, found again as the page changes),
+    over the part of your page under it; `dockPush` makes room for it in an
+    element of your page, and `onDockChange` (`ds-dock-change`) says where it
+    is for a layout of your own;
     the whole width under the bar on a phone. The chat's Close folds it
     (`onOpenChange(false)`).
   - `layout="split"`: the conversation on the left and the result canvas on the
@@ -43,8 +46,24 @@
 
 - `ChatMode` has a fourth value, `docked`.
 - Full screen goes back to the place and the layout it was entered from; a chat
-  that starts in full screen goes back to the side panel when `views` has it.
-- The frame is drawn on the render that first shows a panel or a dock, so focus
+  that starts in full screen (a default view, a controlled view or mode, or the
+  hook's) goes back to the `defaultMode` you name, else the side panel when
+  `views` has it.
+- A chat may ask only for full screen's way back, and for full screen only when
+  `views` is not set or has `fullscreen`.
+- `setMode('panel')` and `setMode('docked')` show the conversation; inline and
+  full screen keep the layout.
+- A view of `side` opens nothing by itself, in the component and the element
+  alike (as `mode="docked"`): `open` opens it.
+- With your own launcher, focus goes back to the last thing of your page that
+  had focus when the chat folds, however it got there.
+- On `<datasquares-chat>`, a switch cancelled by a later listener is followed by
+  the events that say where the chat stayed; the `view` attribute follows a
+  direct change of `mode` or `layout`; `dock-width` takes `460px`.
+- Development warnings carry the component's name; `launcher={false}` with
+  nothing to open the chat is said.
+- The dock is as wide as asked (its edge line inside). The frame is drawn on
+  the render that first shows a panel or a dock, so focus
   goes into the chat as it opens.
 
 ### Fixed

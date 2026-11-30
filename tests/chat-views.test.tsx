@@ -8,11 +8,11 @@
  */
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createRef, useRef } from 'react'
-import { render, cleanup, screen, fireEvent, act } from '@testing-library/react'
+import { render, cleanup, screen, fireEvent, act, waitFor } from '@testing-library/react'
 import { DataSquaresChat, type DataSquaresChatHandle } from '../src/DataSquaresChat.js'
 import { useDataSquaresChat, type UseDataSquaresChat } from '../src/use-chat.js'
 import { CHAT_VIEWS, chatViewOf, chatViewsOf, isEmbedOutMessage, type ChatView } from '../src/protocol.js'
-import { dockTopOf, requestedPlace, setModeCommand } from '../src/chat-views.js'
+import { dockTopOf, layoutForMode, pxOf, requestedPlace, setModeCommand } from '../src/chat-views.js'
 import { simulateChat } from '../src/testing.js'
 
 const BASE = 'https://app.datasquares.ai'
@@ -67,11 +67,26 @@ describe('the views, as data', () => {
     expect(setModeCommand('inline', 'split', back, [])).toEqual({ type: 'ds:set-mode', version: 1, mode: 'inline', layout: 'split', views: [] })
   })
 
-  it('full screen goes back to the place and layout it came from; a 0.5 chat asking for a panel means the dock', () => {
+  it('a chat may ask only for full screen\'s way back: the place and layout it came from; nothing outside full screen', () => {
     const before = { mode: 'docked' as const, layout: 'conversation' as const }
     expect(requestedPlace('docked', 'fullscreen', before)).toBe(before)
     expect(requestedPlace('panel', 'fullscreen', before)).toBe(before)
-    expect(requestedPlace('inline', 'fullscreen', before)).toEqual({ mode: 'inline', layout: 'conversation' })
+    expect(requestedPlace('inline', 'fullscreen', before)).toBe(before)
+    expect(requestedPlace('docked', 'panel', before)).toBeNull()
+    expect(requestedPlace('docked', 'inline', before)).toBeNull()
+  })
+
+  it('setMode keeps the layout inline and in full screen; a panel or a dock shows the conversation', () => {
+    expect(layoutForMode('docked', 'split')).toBe('conversation')
+    expect(layoutForMode('panel', 'split')).toBe('conversation')
+    expect(layoutForMode('inline', 'split')).toBe('split')
+    expect(layoutForMode('fullscreen', 'split')).toBe('split')
+  })
+
+  it('a dock width from an attribute: 460 or 460px', () => {
+    expect(pxOf('460')).toBe(460)
+    expect(pxOf('460px')).toBe(460)
+    expect(pxOf('wide')).toBeNaN()
   })
 
   it('a dock top from an attribute: px, or the element a selector finds', () => {
@@ -80,9 +95,11 @@ describe('the views, as data', () => {
     document.body.append(bar)
     expect(dockTopOf('56', document)).toBe(56)
     expect(dockTopOf('64px', document)).toBe(64)
-    expect(dockTopOf('#bar', document)).toBe(bar)
-    expect(dockTopOf('#missing', document)).toBeNull()
-    expect(dockTopOf('[[', document)).toBeNull()
+    // A selector is looked up each time (a bar added later is found).
+    const find = dockTopOf('#bar', document) as () => Element | null
+    expect(find()).toBe(bar)
+    expect((dockTopOf('#missing', document) as () => Element | null)()).toBeNull()
+    expect((dockTopOf('[[', document) as () => Element | null)()).toBeNull()
     expect(dockTopOf(null, document)).toBeNull()
   })
 
@@ -354,5 +371,122 @@ describe('the named views', () => {
     expect(hook!.layout).toBe('conversation')
     chat.requestMode('panel')
     expect(hook!.view).toBe('side')
+  })
+})
+
+describe('0.6 review round', () => {
+  it('a hook or a controlled view that starts in full screen goes back to the dock when the side panel is allowed', () => {
+    let hook: UseDataSquaresChat | null = null
+    function Host() {
+      const chat = useDataSquaresChat({ defaultView: 'fullscreen' })
+      hook = chat
+      return <DataSquaresChat {...chat.bind} baseUrl={BASE} getToken={getToken} views={ALL} />
+    }
+    render(<Host />)
+    const chat = simulateChat(frame())
+    chat.ready()
+    expect(chat.mode).toMatchObject({ mode: 'fullscreen', exitPlace: 'docked' })
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(hook!.view).toBe('side')
+    cleanup()
+    render(<DataSquaresChat baseUrl={BASE} getToken={getToken} view="fullscreen" views={ALL} />)
+    const other = simulateChat(frame())
+    other.ready()
+    expect(other.mode).toMatchObject({ mode: 'fullscreen', exitPlace: 'docked' })
+  })
+
+  it('a named defaultMode is the way back from a start in full screen', () => {
+    render(<DataSquaresChat baseUrl={BASE} getToken={getToken} defaultView="split" defaultMode="inline" views={ALL} />)
+    const chat = simulateChat(frame())
+    chat.ready()
+    expect(chat.mode).toMatchObject({ mode: 'fullscreen', exitTo: 'inline' })
+  })
+
+  it('a view of side opens nothing by itself, as mode="docked" does not (the element agrees)', () => {
+    render(<DataSquaresChat baseUrl={BASE} getToken={getToken} defaultView="side" views={ALL} />)
+    expect(launcher()).toBeTruthy()
+    expect(document.querySelector('iframe')).toBeNull()
+  })
+
+  it('dockTop follows a bar added after the chat, and a bar that moves without resizing', async () => {
+    let bottom = 64
+    render(<DataSquaresChat baseUrl={BASE} getToken={getToken} mode="docked" defaultOpen dockTop="#late-bar" />)
+    expect(box().style.top).toBe('0px')
+    const bar = document.createElement('header')
+    bar.id = 'late-bar'
+    vi.spyOn(bar, 'getBoundingClientRect').mockImplementation(() => ({ bottom }) as DOMRect)
+    document.body.prepend(bar)
+    await waitFor(() => expect(box().style.top).toBe('64px'))
+    bottom = 96
+    await waitFor(() => expect(box().style.top).toBe('96px'), { timeout: 2000 })
+  })
+
+  it('dockPush makes room in your page while the dock is open, and gives it back; onDockChange says where it is', () => {
+    const main = document.createElement('main')
+    main.id = 'page'
+    main.style.paddingRight = '8px'
+    document.body.append(main)
+    const onDockChange = vi.fn()
+    const { rerender } = render(<DataSquaresChat baseUrl={BASE} getToken={getToken} mode="docked" open dockWidth={460} dockTop={56} dockPush="#page" onDockChange={onDockChange} />)
+    expect(main.style.paddingRight).toBe('460px')
+    expect(onDockChange).toHaveBeenLastCalledWith({ side: 'right', width: 460, top: 56 })
+    rerender(<DataSquaresChat baseUrl={BASE} getToken={getToken} mode="docked" open={false} dockWidth={460} dockTop={56} dockPush="#page" onDockChange={onDockChange} />)
+    expect(main.style.paddingRight).toBe('8px')
+    expect(onDockChange).toHaveBeenLastCalledWith(null)
+  })
+
+  it('the dock is as wide as asked, its edge line inside', () => {
+    render(<DataSquaresChat baseUrl={BASE} getToken={getToken} mode="docked" defaultOpen dockWidth={460} />)
+    expect(box().style.width).toBe('460px')
+    expect(box().style.boxSizing).toBe('border-box')
+  })
+
+  it('focus goes back to your own button when the dock closes, after full screen and back', () => {
+    function Host() {
+      const c = useDataSquaresChat({ defaultMode: 'docked' })
+      return (
+        <>
+          <button type="button" onClick={() => c.setView('split')}>
+            Analyst
+          </button>
+          <DataSquaresChat {...c.bind} baseUrl={BASE} getToken={getToken} launcher={false} views={ALL} />
+        </>
+      )
+    }
+    render(<Host />)
+    const own = screen.getByRole('button', { name: 'Analyst' })
+    own.focus()
+    fireEvent.click(own)
+    const chat = simulateChat(frame())
+    chat.ready()
+    frame().focus()
+    chat.requestMode('docked')
+    expect(box().getAttribute('data-ds-chat-mode')).toBe('docked')
+    chat.requestMode('minimized')
+    expect(document.activeElement).toBe(own)
+  })
+
+  it('a chat asks only for what the host allows: no dock outside full screen\'s way back, no full screen without it', () => {
+    const onModeChange = vi.fn()
+    render(<DataSquaresChat baseUrl={BASE} getToken={getToken} mode="inline" views={['split']} onModeChange={onModeChange} />)
+    const chat = simulateChat(frame())
+    chat.ready()
+    chat.requestMode('docked')
+    chat.requestMode('fullscreen')
+    expect(onModeChange).not.toHaveBeenCalled()
+  })
+
+  it('setMode(docked) from split shows the conversation in the dock', () => {
+    const ref = createRef<DataSquaresChatHandle>()
+    render(<DataSquaresChat ref={ref} baseUrl={BASE} getToken={getToken} defaultView="split" />)
+    act(() => ref.current!.setMode('docked'))
+    expect(box().getAttribute('data-ds-chat-mode')).toBe('docked')
+    expect(box().getAttribute('data-ds-chat-layout')).toBe('conversation')
+  })
+
+  it('development warnings carry the component\'s name; launcher={false} with nothing to open it is said', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    render(<DataSquaresChat baseUrl={BASE} getToken={getToken} mode="docked" launcher={false} />)
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^\[DataSquaresChat\] launcher=\{false\}/))
   })
 })

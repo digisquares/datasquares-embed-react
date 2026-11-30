@@ -197,3 +197,99 @@ describe('<datasquares-chat> views', () => {
     expect(el.view).toBeNull()
   })
 })
+
+describe('<datasquares-chat> 0.6 review round', () => {
+  it('view="side" without open stays folded, as mode="docked" does (the React component agrees)', () => {
+    const el = chat({ view: 'side', views: 'side fullscreen split' })
+    expect(el.mode).toBe('docked')
+    expect(el.open).toBe(false)
+    expect(launcherOf(el).hidden).toBe(false)
+    expect(frameOf(el)).toBeNull()
+  })
+
+  it('the view attribute follows a direct change of mode or layout', () => {
+    const el = chat({ view: 'side', open: '' })
+    el.mode = 'fullscreen'
+    expect(el.getAttribute('view')).toBe('fullscreen')
+    el.layout = 'split'
+    expect(el.getAttribute('view')).toBe('split')
+    el.mode = 'inline'
+    el.layout = 'conversation'
+    expect(el.hasAttribute('view')).toBe(false)
+  })
+
+  it('a switch cancelled by a later listener: the listeners before it hear where the chat stayed', () => {
+    const el = chat({ view: 'side', views: 'side fullscreen split', open: '' })
+    const moded = events(el, 'ds-mode-change')
+    el.addEventListener('ds-view-change', (e) => {
+      if ((e as CustomEvent).cancelable) e.preventDefault()
+    })
+    const sim = simulateChat(frameOf(el)!)
+    sim.ready()
+    sim.requestView('fullscreen')
+    expect(el.mode).toBe('docked')
+    expect(moded).toEqual([{ mode: 'fullscreen' }, { mode: 'docked' }])
+  })
+
+  it('a chat asks only for what the page allows', () => {
+    const el = chat({ mode: 'inline', views: 'split' })
+    const sim = simulateChat(frameOf(el)!)
+    sim.ready()
+    sim.requestMode('docked')
+    sim.requestMode('fullscreen')
+    expect(el.mode).toBe('inline')
+  })
+
+  it('setMode("docked") from split shows the conversation', () => {
+    const el = chat({ view: 'split' })
+    el.setMode('docked')
+    expect(el.mode).toBe('docked')
+    expect(el.layout).toBe('conversation')
+  })
+
+  it('dock-width takes 460px as 460; the edge line is inside it', () => {
+    const el = chat({ mode: 'docked', open: '', 'dock-width': '460px' })
+    expect(boxOf(el).style.width).toBe('460px')
+    expect(boxOf(el).style.boxSizing).toBe('border-box')
+  })
+
+  it('dock-push makes room in the page while the dock is open; ds-dock-change says where it is', () => {
+    const main = document.createElement('main')
+    main.id = 'page'
+    document.body.append(main)
+    const el = document.createElement('datasquares-chat') as DataSquaresChatElement
+    const docks = events(el, 'ds-dock-change')
+    for (const [k, v] of Object.entries({ 'base-url': BASE, mode: 'docked', open: '', 'dock-width': '460', 'dock-top': '56', 'dock-push': '#page' })) el.setAttribute(k, v)
+    document.body.append(el)
+    expect(main.style.paddingRight).toBe('460px')
+    expect(docks.at(-1)).toEqual({ dock: { side: 'right', width: 460, top: 56 } })
+    el.setOpen(false)
+    expect(main.style.paddingRight).toBe('')
+    expect(docks.at(-1)).toEqual({ dock: null })
+  })
+
+  it('focus goes back to the page\'s own button when the dock closes, after full screen and back', () => {
+    const own = document.createElement('button')
+    document.body.append(own)
+    own.focus()
+    const el = chat({ mode: 'docked', launcher: 'false', views: 'side fullscreen split' })
+    el.setView('split')
+    const sim = simulateChat(frameOf(el)!)
+    sim.ready()
+    frameOf(el)!.focus()
+    sim.requestMode('docked')
+    expect(el.mode).toBe('docked')
+    sim.requestMode('minimized')
+    expect(document.activeElement).toBe(own)
+  })
+
+  it('dock-top follows a bar added after the chat', async () => {
+    const el = chat({ mode: 'docked', open: '', 'dock-top': '#late-bar' })
+    expect(boxOf(el).style.top).toBe('0px')
+    const bar = document.createElement('header')
+    bar.id = 'late-bar'
+    vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue({ bottom: 64 } as DOMRect)
+    document.body.prepend(bar)
+    await vi.waitFor(() => expect(boxOf(el).style.top).toBe('64px'))
+  })
+})
