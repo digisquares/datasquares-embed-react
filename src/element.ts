@@ -474,7 +474,10 @@ export class DataSquaresChatElement extends FrameElement {
     }
     if (name === 'mode' && after === 'fullscreen' && before !== 'fullscreen') this.backTo = { mode: placeOf(before), layout: this.layout }
     // A chat that shows keeps showing when it moves to a panel or a dock; a folded one stays folded.
-    if (name === 'mode' && (after === 'panel' || after === 'docked') && before !== 'panel' && before !== 'docked' && before !== null && !this.open) {
+    // By the places in effect: no attribute, or a value it does not know, is a panel.
+    const placeIn = (m: string | null) => (m && CHAT_MODES.has(m) ? m : 'panel')
+    const folding = (m: string) => m === 'panel' || m === 'docked'
+    if (name === 'mode' && folding(placeIn(after)) && !folding(placeIn(before)) && !this.open) {
       this.applying = true
       this.open = true
       this.applying = false

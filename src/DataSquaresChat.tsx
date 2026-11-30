@@ -438,7 +438,11 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
   if (DEV && preset && (props.mode !== undefined || props.layout !== undefined)) warnOnce(warned, 'view-mode', '`view` wins over `mode` and `layout`: pass one or the other.', 'DataSquaresChat')
   const mode = preset?.mode ?? props.mode ?? ownMode
   const layout = preset?.layout ?? props.layout ?? ownLayout
-  const open = props.open ?? ownOpen
+  // A chat that shows keeps showing when it moves to a panel or a dock: open in the same update as the move (the
+  // last place drawn was not one that folds), and the host hears it below.
+  const placeBefore = useRef(mode)
+  const moving = (mode === 'panel' || mode === 'docked') && placeBefore.current !== 'panel' && placeBefore.current !== 'docked'
+  const open = (props.open ?? ownOpen) || moving
   const folds = mode === 'panel' || mode === 'docked'
   const views = props.views === undefined ? undefined : chatViewsOf(props.views)
   const callbacks = useRef(props)
@@ -479,11 +483,10 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
 
   // A chat that shows (inline or full screen) keeps showing when it moves to a panel or a dock — by the person's switch,
   // setView, or your controlled `view` or `mode`; a folded one stays folded.
-  const placeBefore = useRef(mode)
   useEffect(() => {
     const was = placeBefore.current
     placeBefore.current = mode
-    if ((mode === 'panel' || mode === 'docked') && was !== 'panel' && was !== 'docked' && !open) changeOpen(true)
+    if ((mode === 'panel' || mode === 'docked') && was !== 'panel' && was !== 'docked' && !(props.open ?? ownOpen)) changeOpen(true)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- on a change of place only
   }, [mode])
 
@@ -729,6 +732,8 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
   useEffect(
     () => () => {
       if (toldDock.current) callbacks.current.onDockChange?.(null)
+      // Told again if this was React's trial unmount (StrictMode), whose effects run once more.
+      toldDock.current = ''
     },
     [],
   )

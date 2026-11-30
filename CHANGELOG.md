@@ -81,7 +81,8 @@
   chat and over an open panel.
 - The launcher's label (and the element's focus ring) is white or black on its
   colour, whichever reads better; it was white on any colour, 1.1:1 on a light
-  brand colour.
+  brand colour. The colour is read as the browser paints it, so any CSS colour
+  counts (oklch, lab, `color()`, `color-mix()`, a name).
 
 ## 0.5.2
 

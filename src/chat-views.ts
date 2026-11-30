@@ -226,14 +226,22 @@ function luminance([r, g, b]: [number, number, number]): number {
   return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
 }
 
-/** A CSS colour as rgb, read by the browser (any CSS colour); null where there is no document or it is not one. */
+/**
+ * A CSS colour as sRGB bytes, painted by the browser on a 1 × 1 canvas: any CSS colour (oklch, lab, color(), color-mix,
+ * a name) comes out as bytes, which a computed style does not give (it keeps oklch as oklch). A colour that is not
+ * opaque is read over white. Null where there is no document, or it is not a colour.
+ */
 export function rgbOf(colour: string): [number, number, number] | null {
   const hex = /^#?([0-9a-f]{6})$/i.exec(colour.trim())
   if (hex) {
     const n = Number.parseInt(hex[1]!, 16)
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
   }
-  if (typeof document === 'undefined' || !document.body) return null
+  if (typeof document === 'undefined') return null
+  const painted = paint(colour)
+  if (painted !== undefined) return painted
+  if (!document.body) return null
+  // No canvas (a test's DOM): the computed style, which says rgb() for the colours it knows that way.
   const probe = document.createElement('span')
   probe.style.color = ''
   probe.style.color = colour
@@ -243,6 +251,33 @@ export function rgbOf(colour: string): [number, number, number] | null {
   const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(getComputedStyle(probe).color)
   probe.remove()
   return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null
+}
+
+/** The colour painted on a 1 × 1 canvas over white; null for what is not a colour; undefined where there is no canvas. */
+function paint(colour: string): [number, number, number] | null | undefined {
+  let ctx: CanvasRenderingContext2D | null = null
+  try {
+    const canvas = document.createElement('canvas')
+    canvas.width = 1
+    canvas.height = 1
+    ctx = canvas.getContext('2d', { willReadFrequently: true })
+  } catch {
+    return undefined
+  }
+  if (!ctx) return undefined
+  // A value the canvas does not take leaves fillStyle as it was: two different starting colours tell it apart.
+  ctx.fillStyle = '#000000'
+  ctx.fillStyle = colour
+  const first = ctx.fillStyle
+  ctx.fillStyle = '#ffffff'
+  ctx.fillStyle = colour
+  if (first !== ctx.fillStyle) return null
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, 1, 1)
+  ctx.fillStyle = colour
+  ctx.fillRect(0, 0, 1, 1)
+  const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data
+  return [r!, g!, b!]
 }
 
 /** The launcher's label and focus ring on its colour: white or black, whichever reads better (white where unknown). */

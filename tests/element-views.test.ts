@@ -347,3 +347,56 @@ describe('<datasquares-chat> 0.6 second review round', () => {
     expect(dark.shadowRoot!.querySelector('style')!.textContent).toContain('outline:2px solid currentColor')
   })
 })
+
+/** A stand-in 2D canvas: the colours a browser paints, as sRGB bytes; a value that is not one leaves fillStyle as it was. */
+const PAINTED: Record<string, [number, number, number]> = {
+  'oklch(0.95 0.12 100)': [250, 240, 160],
+  'color-mix(in srgb, yellow 80%, white)': [255, 255, 102],
+  'lab(20 30 -40)': [60, 30, 100],
+  'color(display-p3 1 1 0.4)': [255, 255, 110],
+  '#000000': [0, 0, 0],
+  '#ffffff': [255, 255, 255],
+}
+function fakeCanvas() {
+  let style = '#000000'
+  let painted: [number, number, number] = [255, 255, 255]
+  const ctx = {
+    get fillStyle() {
+      return style
+    },
+    set fillStyle(v: string) {
+      if (v in PAINTED) style = v
+    },
+    fillRect() {
+      painted = PAINTED[style]!
+    },
+    getImageData() {
+      return { data: new Uint8ClampedArray([...painted, 255]) }
+    },
+  }
+  return vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => ctx) as never)
+}
+
+describe('<datasquares-chat> 0.6 third review round', () => {
+  it('reads any CSS colour for the launcher\u2019s label: oklch, lab, color() and color-mix', () => {
+    fakeCanvas()
+    expect(launcherOf(chat({ 'primary-color': 'oklch(0.95 0.12 100)' })).style.color).toBe('rgb(0, 0, 0)')
+    expect(launcherOf(chat({ 'primary-color': 'color-mix(in srgb, yellow 80%, white)' })).style.color).toBe('rgb(0, 0, 0)')
+    expect(launcherOf(chat({ 'primary-color': 'color(display-p3 1 1 0.4)' })).style.color).toBe('rgb(0, 0, 0)')
+    expect(launcherOf(chat({ 'primary-color': 'lab(20 30 -40)' })).style.color).toBe('rgb(255, 255, 255)')
+  })
+
+  it('a chat moved out of full screen by removing the mode, or by a value it does not know, keeps showing', () => {
+    const a = chat({ mode: 'fullscreen' })
+    a.removeAttribute('mode')
+    expect(a.mode).toBe('panel')
+    expect(a.open).toBe(true)
+    const b = chat({ mode: 'inline' })
+    b.setAttribute('mode', 'sideways')
+    expect(b.open).toBe(true)
+    // A folded panel given a value it does not know stays folded (still a panel).
+    const c = chat({ mode: 'panel' })
+    c.setAttribute('mode', 'sideways')
+    expect(c.open).toBe(false)
+  })
+})

@@ -7,7 +7,7 @@
  * throughout, and what a chat of 0.5 hears (never more than before unless the host uses a 0.6 feature).
  */
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { createRef, useRef } from 'react'
+import { StrictMode, createRef, useRef } from 'react'
 import { render, cleanup, screen, fireEvent, act, waitFor } from '@testing-library/react'
 import { DataSquaresChat, type DataSquaresChatHandle } from '../src/DataSquaresChat.js'
 import { useDataSquaresChat, type UseDataSquaresChat } from '../src/use-chat.js'
@@ -590,5 +590,70 @@ describe('0.6 second review round', () => {
     await waitFor(() => expect(launcher()!.style.color).toBe('rgb(255, 255, 255)'))
     expect(inkOn('#111827')).toBe('#ffffff')
     expect(inkOn('#ffffff')).toBe('#000000')
+  })
+})
+
+/** A stand-in 2D canvas: the colours a browser paints, as sRGB bytes; a value that is not one leaves fillStyle as it was. */
+const PAINTED: Record<string, [number, number, number]> = {
+  'oklch(0.95 0.12 100)': [250, 240, 160],
+  'color-mix(in srgb, yellow 80%, white)': [255, 255, 102],
+  'lab(20 30 -40)': [60, 30, 100],
+  'color(display-p3 1 1 0.4)': [255, 255, 110],
+  '#000000': [0, 0, 0],
+  '#ffffff': [255, 255, 255],
+}
+function fakeCanvas() {
+  let style = '#000000'
+  let painted: [number, number, number] = [255, 255, 255]
+  const ctx = {
+    get fillStyle() {
+      return style
+    },
+    set fillStyle(v: string) {
+      if (v in PAINTED) style = v
+    },
+    fillRect() {
+      painted = PAINTED[style]!
+    },
+    getImageData() {
+      return { data: new Uint8ClampedArray([...painted, 255]) }
+    },
+  }
+  return vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => ctx) as never)
+}
+
+describe('0.6 third review round', () => {
+  it('reads any CSS colour as painted bytes: oklch, lab, color() and color-mix get the ink that reads', async () => {
+    fakeCanvas()
+    expect(inkOn('oklch(0.95 0.12 100)')).toBe('#000000')
+    expect(inkOn('color-mix(in srgb, yellow 80%, white)')).toBe('#000000')
+    expect(inkOn('color(display-p3 1 1 0.4)')).toBe('#000000')
+    expect(inkOn('lab(20 30 -40)')).toBe('#ffffff')
+    expect(inkOn('not a colour')).toBe('#ffffff')
+    render(<DataSquaresChat baseUrl={BASE} getToken={getToken} primaryColor="oklch(0.95 0.12 100)" />)
+    await waitFor(() => expect(launcher()!.style.color).toBe('rgb(0, 0, 0)'))
+  })
+
+  it('StrictMode: a docked chat open at mount is told its dock last, not null', () => {
+    const onDockChange = vi.fn()
+    render(
+      <StrictMode>
+        <DataSquaresChat baseUrl={BASE} getToken={getToken} mode="docked" defaultOpen onDockChange={onDockChange} />
+      </StrictMode>,
+    )
+    expect(onDockChange).toHaveBeenLastCalledWith({ side: 'right', width: 420, top: 0 })
+  })
+
+  it('a chat moved from full screen to a dock opens in the same update: no folded frame, no launcher drawn on the way', () => {
+    const seen = new MutationObserver(() => {})
+    const { rerender } = render(<DataSquaresChat baseUrl={BASE} getToken={getToken} view="fullscreen" views={ALL} />)
+    seen.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] })
+    rerender(<DataSquaresChat baseUrl={BASE} getToken={getToken} view="side" views={ALL} />)
+    const records = seen.takeRecords()
+    seen.disconnect()
+    const launcherAdded = records.some((r) => [...r.addedNodes].some((n) => n instanceof Element && n.hasAttribute('data-ds-chat-launcher')))
+    const hidden = records.some((r) => r.type === 'attributes' && (r.target as HTMLElement).hasAttribute('data-ds-chat-mode') && (r.target as HTMLElement).style.display === 'none')
+    expect(launcherAdded).toBe(false)
+    expect(hidden).toBe(false)
   })
 })
