@@ -104,9 +104,11 @@ describe('<datasquares-chat> with the page\'s own launcher', () => {
     await expect(simulateChat(frameOf(el)!).requestToken('start', 50)).rejects.toThrow()
     await vi.waitFor(() => expect(stateOf(el)?.getAttribute('data-state')).toBe('error'))
     expect(stateOf(el)!.textContent).toContain(REFUSAL)
-    const [retry, close] = [...stateOf(el)!.querySelectorAll('button')]
-    expect(retry!.textContent).toBe('Try again')
-    close!.click()
+    const buttons = [...stateOf(el)!.querySelectorAll('button')]
+    expect(buttons.some((b) => b.textContent === 'Try again')).toBe(true)
+    // 0.8: Close in the state's top right corner.
+    const close = buttons.find((b) => b.getAttribute('aria-label') === 'Close')!
+    close.click()
     expect(el.open).toBe(false)
   })
 
@@ -237,5 +239,28 @@ describe('<datasquares-chat>: review 1 (0.7.0)', () => {
     const odd = chat({ mode: 'inline', downloads: 'true' })
     expect(new URL(frameOf(odd)!.src).searchParams.get('downloads')).toBe('none')
     expect(warn.mock.calls.map((c) => String(c[0])).join('\n')).toContain('"true"')
+  })
+})
+
+describe('<datasquares-chat>: 0.8 Close always shows', () => {
+  it('in the loading and the error states of every view but inline, with our launcher too; it closes the chat', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>502</html>', { status: 502, headers: { 'Content-Type': 'text/html' } })))
+    for (const view of ['side', 'split', 'fullscreen']) {
+      for (const own of [true, false]) {
+        const el = chat({ views: 'side split fullscreen', 'token-url': '/token', view, ...(own ? { launcher: 'false' } : {}) })
+        el.setOpen(true)
+        const close = () => stateOf(el)!.querySelector<HTMLButtonElement>('button[aria-label="Close"]')
+        expect(stateOf(el)?.getAttribute('data-state')).toBe('loading')
+        expect(close(), view + ' loading').toBeTruthy()
+        expect(close()!.style.width).toBe('44px')
+        await expect(simulateChat(frameOf(el)!).requestToken('start', 50)).rejects.toThrow()
+        await vi.waitFor(() => expect(stateOf(el)?.getAttribute('data-state')).toBe('error'))
+        close()!.click()
+        expect(el.open, view + ' closed').toBe(false)
+        document.body.replaceChildren()
+      }
+    }
+    const inline = chat({ mode: 'inline', 'token-url': '/token' })
+    expect(stateOf(inline)!.querySelector('button[aria-label="Close"]')).toBeNull()
   })
 })

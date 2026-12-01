@@ -812,17 +812,8 @@ export class DataSquaresChatElement extends FrameElement {
         this.emit('ds-limit', { code: msg.code, scope: msg.scope, message: msg.message, ...chatLimitExtras(msg) })
         break
       case 'ds:mode-request':
-        if (msg.mode === 'minimized') {
-          // Minimize or Close: a panel or a dock folds; with the page's own launcher, any view closes.
-          if (this.canClose()) this.open = false
-          else if (this.mode === 'fullscreen') {
-            // 0.8: Close in every view: with our launcher, full screen closes to the launcher (back to the place it
-            // came from, folded); entered from an inline box, it goes back to the box.
-            const back = this.backTo
-            this.goTo(back)
-            if (back.mode === 'panel' || back.mode === 'docked') this.open = false
-          }
-        } else if (msg.mode === 'fullscreen') {
+        if (msg.mode === 'minimized') this.closeChat()
+        else if (msg.mode === 'fullscreen') {
           // The chat's own Full screen: a page that names views allows it only with `fullscreen` among them.
           if (fullScreenAllowed(this.views)) this.goTo({ mode: 'fullscreen', layout: this.layout })
         } else {
@@ -1006,6 +997,22 @@ export class DataSquaresChatElement extends FrameElement {
   }
 
   /** The chat's loading and error states over its frame, until it speaks (0.7). */
+  /**
+   * Close (the chat's own, and the loading and error states'): a panel or a dock folds; with the page's own launcher, any
+   * view closes. 0.8, a Close in every view: with our launcher, full screen closes to the launcher (back to the place it
+   * came from, folded); entered from an inline box, it goes back to the box.
+   */
+  private closeChat(): void {
+    if (this.canClose()) {
+      this.open = false
+      return
+    }
+    if (this.mode !== 'fullscreen') return
+    const back = this.backTo
+    this.goTo(back)
+    if (back.mode === 'panel' || back.mode === 'docked') this.open = false
+  }
+
   private drawState(): void {
     if (!this.box) return
     const status = this.iframe ? this.status : null
@@ -1026,6 +1033,19 @@ export class DataSquaresChatElement extends FrameElement {
       `position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;` +
       `background:${dark ? '#18181b' : '#ffffff'};color:${fg};font:400 14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-align:center`
     state.replaceChildren()
+    // 0.8: Close, always in the state's top right corner (44 px), loading or not.
+    if (this.mode !== 'inline') {
+      const close = document.createElement('button')
+      close.type = 'button'
+      const label = texts.close ?? DEFAULT_TEXTS.close
+      close.setAttribute('aria-label', label)
+      close.title = label
+      close.setAttribute('data-state-close', '')
+      close.style.cssText = `position:absolute;top:6px;right:6px;display:grid;place-items:center;width:44px;height:44px;border:0;border-radius:8px;background:transparent;color:${muted};cursor:pointer`
+      close.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>'
+      close.addEventListener('click', () => this.closeChat())
+      state.append(close)
+    }
     if (status === 'loading') {
       state.setAttribute('role', 'status')
       state.setAttribute('aria-live', 'polite')
@@ -1055,7 +1075,6 @@ export class DataSquaresChatElement extends FrameElement {
         return b
       }
       row.append(button(texts.tryAgain ?? DEFAULT_TEXTS.tryAgain, true, () => this.reload()))
-      if (this.canClose()) row.append(button(texts.close ?? DEFAULT_TEXTS.close, false, () => (this.open = false)))
       state.append(line, row)
     }
     if (!state.isConnected) this.box.append(state)

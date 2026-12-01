@@ -9,7 +9,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { useState } from 'react'
 import { renderToString } from 'react-dom/server'
-import { render, cleanup, screen, fireEvent, act, waitFor } from '@testing-library/react'
+import { render, cleanup, screen, fireEvent, act, waitFor, within } from '@testing-library/react'
 import { DataSquaresChat, type ChatTexts, type DataSquaresChatProps } from '../src/DataSquaresChat.js'
 import { boundedTexts, errorText, setTextsCommand } from '../src/chat-host.js'
 import { TokenShapeError } from '../src/frame-channel.js'
@@ -507,5 +507,31 @@ describe('useDataSquaresChat(): the 0.7 opening rules hold (review 1)', () => {
     press()
     press()
     expect(place()).toBe('docked split')
+  })
+})
+
+describe('0.8: Close always shows', () => {
+  it('in the loading state of every view but inline, with our launcher and with yours; it closes the chat', () => {
+    for (const view of ['side', 'split', 'fullscreen'] as const) {
+      for (const own of [true, false]) {
+        const onOpenChange = vi.fn()
+        const { unmount } = render(
+          own ? (
+            <Host openView={view} onOpenChange={onOpenChange} />
+          ) : (
+            <DataSquaresChat baseUrl={BASE} getToken={getToken} defaultView={view} defaultOpen views={['side', 'split', 'fullscreen']} onOpenChange={onOpenChange} />
+          ),
+        )
+        if (own) press()
+        const status = screen.getByRole('status')
+        const close = within(status).getByRole('button', { name: 'Close' })
+        expect(close.style.width).toBe('44px')
+        fireEvent.click(close)
+        expect(onOpenChange, `${view} ${own}`).toHaveBeenLastCalledWith(false)
+        unmount()
+      }
+    }
+    render(<DataSquaresChat baseUrl={BASE} getToken={getToken} defaultMode="inline" />)
+    expect(within(screen.getByRole('status')).queryByRole('button', { name: 'Close' })).toBeNull()
   })
 })

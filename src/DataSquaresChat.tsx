@@ -682,20 +682,8 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
         break
       case 'ds:mode-request': {
         const now = current.current
-        if (msg.mode === 'minimized') {
-          // Minimize or Close: a panel or a dock folds; with your own launcher, any view closes.
-          if (hostRef.current.canClose) changeOpen(false)
-          else if (now.mode === 'fullscreen') {
-            // 0.8: Close in every view: with our launcher, full screen closes to the launcher (back to the place it
-            // came from, folded); entered from an inline box, it goes back to the box.
-            const back = beforeRef.current
-            if (folding(back.mode)) {
-              closing.current = true
-              goToRef.current(back)
-              changeOpen(false)
-            } else goToRef.current(back)
-          }
-        } else if (msg.mode === 'fullscreen') {
+        if (msg.mode === 'minimized') closeRef.current()
+        else if (msg.mode === 'fullscreen') {
           // The chat's own Full screen: a host that names views allows it only with `fullscreen` among them.
           if (fullScreenAllowed(viewsRef.current)) goToRef.current({ mode: 'fullscreen', layout: now.layout })
         } else {
@@ -714,6 +702,23 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
   const goToRef = useRef(goTo)
   goToRef.current = goTo
   const beforeRef = useRef(before)
+  /**
+   * Close (the chat's own, and the loading and error states'): a panel or a dock folds; with your own launcher, any view
+   * closes. 0.8, a Close in every view: with our launcher, full screen closes to the launcher (back to the place it came
+   * from, folded); entered from an inline box, it goes back to the box.
+   */
+  const closeChat = useCallback(() => {
+    if (hostRef.current.canClose) return changeOpen(false)
+    if (current.current.mode !== 'fullscreen') return
+    const back = beforeRef.current
+    if (back.mode === 'panel' || back.mode === 'docked') {
+      closing.current = true
+      goToRef.current(back)
+      changeOpen(false)
+    } else goToRef.current(back)
+  }, [changeOpen])
+  const closeRef = useRef(closeChat)
+  closeRef.current = closeChat
   beforeRef.current = before
   const viewsRef = useRef(views)
   viewsRef.current = views
@@ -947,7 +952,7 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
   const accent = cssColour(primaryColor, '#111827')
   let overlay: ReactNode = null
   if (status === 'loading') {
-    overlay = loadingFallback !== undefined ? loadingFallback : <ChatState kind="loading" texts={texts} dark={dark} accent={accent} accentInk={launcherInk} />
+    overlay = loadingFallback !== undefined ? loadingFallback : <ChatState kind="loading" texts={texts} dark={dark} accent={accent} accentInk={launcherInk} onClose={mode !== 'inline' ? closeChat : undefined} />
   } else if (status === 'error' && lastError) {
     if (errorFallback !== undefined) overlay = typeof errorFallback === 'function' ? errorFallback(lastError, reload) : errorFallback
     else {
@@ -960,7 +965,7 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
           accent={accent}
           accentInk={launcherInk}
           onRetry={reload}
-          onClose={canClose ? () => changeOpen(false) : undefined}
+          onClose={mode !== 'inline' ? closeChat : undefined}
         />
       )
     }

@@ -32,6 +32,25 @@ export interface ChatStateProps {
   onClose?: () => void
 }
 
+/** 0.8: Close, always in the state's top right corner (44 px), loading or not: the owner's "always close button should be visible". */
+function CornerClose({ label, color, onClose }: { label: string; color: string; onClose: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClose}
+      data-ds-chat-state-close=""
+      style={{ position: 'absolute', top: 6, right: 6, display: 'grid', placeItems: 'center', width: 44, height: 44, border: 0, borderRadius: 8, background: 'transparent', color, cursor: 'pointer' }}
+    >
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M18 6 6 18" />
+        <path d="m6 6 12 12" />
+      </svg>
+    </button>
+  )
+}
+
 export function ChatState({ kind, text, texts, dark, accent, accentInk, onRetry, onClose }: ChatStateProps) {
   const reduced = useReducedMotion()
   const fg = dark ? '#f4f4f5' : '#18181b'
@@ -53,6 +72,7 @@ export function ChatState({ kind, text, texts, dark, accent, accentInk, onRetry,
   if (kind === 'loading') {
     return (
       <div style={box} role="status" aria-live="polite" data-ds-chat-state="loading">
+        {onClose && <CornerClose label={texts.close ?? DEFAULT_TEXTS.close} color={muted} onClose={onClose} />}
         <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="12" r="9" fill="none" stroke={muted} strokeOpacity="0.3" strokeWidth="2.5" />
           <path d="M12 3a9 9 0 0 1 9 9" fill="none" stroke={muted} strokeWidth="2.5" strokeLinecap="round">
@@ -73,16 +93,12 @@ export function ChatState({ kind, text, texts, dark, accent, accentInk, onRetry,
   }
   return (
     <div style={box} role="alert" data-ds-chat-state="error">
+      {onClose && <CornerClose label={texts.close ?? DEFAULT_TEXTS.close} color={muted} onClose={onClose} />}
       <p style={{ margin: 0, maxWidth: 360 }}>{text}</p>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
         {onRetry && (
           <button type="button" onClick={onRetry} style={{ ...button, border: 0, background: accent, color: accentInk }}>
             {texts.tryAgain ?? DEFAULT_TEXTS.tryAgain}
-          </button>
-        )}
-        {onClose && (
-          <button type="button" onClick={onClose} style={{ ...button, border: `1px solid ${dark ? '#3f3f46' : '#d4d4d8'}`, background: 'transparent', color: fg }}>
-            {texts.close ?? DEFAULT_TEXTS.close}
           </button>
         )}
       </div>
