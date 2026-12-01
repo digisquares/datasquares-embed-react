@@ -85,6 +85,7 @@ import {
   fullScreenAllowed,
   inkOn,
   layoutForMode,
+  splitWidthOf,
   pushForDock,
   requestedPlace,
   selectorFinder,
@@ -255,6 +256,11 @@ export interface DataSquaresChatProps {
   /** 0.6: `docked`: its width in px (default 420; never more than the window, all of it on a phone). */
   dockWidth?: number
   /**
+   * 0.8: the split view's width in px, docked on the same edge (default twice `dockWidth`). It never covers the
+   * window: a quarter of it (at least 320 px) stays your page's; never narrower than `dockWidth`.
+   */
+  splitWidth?: number
+  /**
    * 0.6: `docked`: what it sits under, so your top bar stays in reach — the bar's height in px, or the bar itself (a CSS
    * selector, the element, or a ref to it), whose bottom edge it follows. Default: the top of the window.
    */
@@ -409,6 +415,18 @@ function boundedContext(c: ChatContext | null, warn: (text: string) => void): Ch
 }
 
 const NARROW = '(max-width: 640px)'
+
+/** The window's width, kept as it resizes (1280 where there is no window: a server render). */
+function useViewportWidth(): number {
+  const [width, setWidth] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1280))
+  useEffect(() => {
+    const read = () => setWidth(window.innerWidth)
+    read()
+    window.addEventListener('resize', read)
+    return () => window.removeEventListener('resize', read)
+  }, [])
+  return width
+}
 
 /** Whether the window is phone-narrow (never, where there is no matchMedia: a server render, a test's DOM). */
 function useNarrow(): boolean {
@@ -833,10 +851,13 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
 
   const panelId = useId()
   const narrow = useNarrow()
+  const viewport = useViewportWidth()
   const dockSide = props.dockSide === 'left' || props.dockSide === 'right' ? props.dockSide : position === 'bottom-left' ? 'left' : 'right'
   const side = mode === 'docked' ? dockSide : position === 'bottom-left' ? 'left' : 'right'
   const shadow = '0 12px 40px rgba(0, 0, 0, 0.18), 0 2px 8px rgba(0, 0, 0, 0.08)'
-  const dockWidthPx = typeof props.dockWidth === 'number' && props.dockWidth > 0 ? props.dockWidth : DEFAULT_DOCK_WIDTH
+  const sideWidthPx = typeof props.dockWidth === 'number' && props.dockWidth > 0 ? props.dockWidth : DEFAULT_DOCK_WIDTH
+  // 0.8: the docked split is wider (about twice the side panel), never the whole window.
+  const dockWidthPx = layout === 'split' && mode === 'docked' ? splitWidthOf(props.splitWidth, sideWidthPx, viewport) : sideWidthPx
   let box: CSSProperties
   if (mode === 'inline') box = { position: 'relative', width: '100%', height }
   else if (mode === 'fullscreen') box = { position: 'fixed', inset: 0, zIndex }

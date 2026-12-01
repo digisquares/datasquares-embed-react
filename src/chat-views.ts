@@ -57,6 +57,27 @@ export function layoutForMode(mode: ChatMode, layout: ChatLayout): ChatLayout {
 }
 
 /**
+ * 0.8: a docked split is this many times the side panel's width: each pane about one side panel (the conversation
+ * keeps the width it is laid out for, and the canvas gets as much), with the divider and the canvas's margin inside.
+ */
+export const SPLIT_FACTOR = 2
+
+/** 0.8: the host's page a docked split leaves in view: a quarter of the window, never less than 320 px. */
+export function splitKeeps(viewport: number): number {
+  return Math.max(320, Math.round(viewport * 0.25))
+}
+
+/**
+ * 0.8: the px a docked split covers: the width asked for (`splitWidth`), else twice the side panel's; never more than
+ * leaves the host's page a quarter of the window (at least 320 px) — and never less than the side panel, so a narrow
+ * window gets the side panel's width (where the chat shows the conversation alone).
+ */
+export function splitWidthOf(asked: number | null | undefined, dockWidth: number, viewport: number): number {
+  const want = typeof asked === 'number' && Number.isFinite(asked) && asked > 0 ? asked : Math.round(dockWidth * SPLIT_FACTOR)
+  return Math.round(Math.max(Math.min(want, viewport - splitKeeps(viewport)), Math.min(dockWidth, viewport)))
+}
+
+/**
  * Where a chat that starts in full screen goes back to: the place you named (`defaultMode`), else the dock when the
  * person may pick the side panel, else a panel.
  */

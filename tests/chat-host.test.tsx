@@ -63,7 +63,7 @@ describe('openView: every opening starts in the view named', () => {
     render(<Host onViewChange={onViewChange} />)
     expect(document.querySelector('iframe')).toBeNull()
     press()
-    expect(place()).toBe('fullscreen split')
+    expect(place()).toBe('docked split')
     expect(onViewChange).toHaveBeenLastCalledWith('split')
     const before = frame()
     const chat = simulateChat(before)
@@ -73,7 +73,7 @@ describe('openView: every opening starts in the view named', () => {
     press()
     expect(hidden()).toBe(true)
     press()
-    expect(place()).toBe('fullscreen split')
+    expect(place()).toBe('docked split')
     expect(frame()).toBe(before)
   })
 
@@ -124,7 +124,7 @@ describe('your page owns the opening: a Close and open={false} in every view', (
   })
 
   it('open={false} hides a chat in full screen, and the page behind scrolls again', () => {
-    render(<Host />)
+    render(<Host openView="fullscreen" />)
     press()
     expect(document.body.style.overflow).toBe('hidden')
     press()
@@ -133,7 +133,7 @@ describe('your page owns the opening: a Close and open={false} in every view', (
   })
 
   it('a host of 0.6 (our launcher) is told nothing new, and its open does not hide full screen', () => {
-    render(<DataSquaresChat baseUrl={BASE} getToken={getToken} defaultView="split" views={['side', 'split']} />)
+    render(<DataSquaresChat baseUrl={BASE} getToken={getToken} defaultView="fullscreen" views={['side', 'fullscreen']} />)
     const chat = simulateChat(frame())
     chat.ready()
     expect(chat.mode).not.toHaveProperty('closable')
@@ -173,11 +173,11 @@ describe('one Esc rule', () => {
     chat.requestView('fullscreen')
     expect(chat.mode).not.toHaveProperty('escape')
     fireEvent.keyDown(window, { key: 'Escape' })
-    expect(place()).toBe('fullscreen split')
+    expect(place()).toBe('docked split')
     // The chat's own Esc (or Exit) asks for the way back: the same.
     chat.requestView('fullscreen')
     chat.requestMode('panel')
-    expect(place()).toBe('fullscreen split')
+    expect(place()).toBe('docked split')
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(hidden()).toBe(true)
   })
@@ -202,7 +202,7 @@ describe('one Esc rule', () => {
   })
 
   it('an Esc your page already handled is left alone; closeOnEscape={false} turns the rule off', () => {
-    render(<Host closeOnEscape={false} />)
+    render(<Host closeOnEscape={false} openView="fullscreen" />)
     press()
     const chat = simulateChat(frame())
     chat.ready()
@@ -262,7 +262,7 @@ describe('the chat\'s own loading and error states', () => {
       )
     }
     render(<Owner />)
-    expect(place()).toBe('fullscreen split')
+    expect(place()).toBe('docked split')
     await expect(simulateChat(frame()).requestToken('start', 50)).rejects.toThrow()
     fireEvent.click(await screen.findByRole('button', { name: 'Close' }))
     expect(onOpenChange).toHaveBeenLastCalledWith(false)
@@ -345,7 +345,7 @@ describe('ask() opens a chat your page owns, in any view', () => {
     }
     render(<Owner />)
     act(() => ref.current!.ask('Overdue by branch?'))
-    expect(place()).toBe('fullscreen split')
+    expect(place()).toBe('docked split')
     const chat = simulateChat(frame())
     chat.ready()
     expect(chat.commands).toContainEqual({ type: 'ds:ask', version: 1, question: 'Overdue by branch?' })
@@ -366,7 +366,7 @@ describe('nothing named: every opening starts narrow (the owner, 1 Dec)', () => 
     const chat = simulateChat(frame())
     chat.ready()
     chat.requestView('split')
-    expect(place()).toBe('fullscreen split')
+    expect(place()).toBe('docked split')
     chat.requestMode('minimized')
     press()
     expect(place()).toBe('docked conversation')
@@ -381,7 +381,7 @@ describe('nothing named: every opening starts narrow (the owner, 1 Dec)', () => 
   it('a defaultView is the first opening\'s; later openings start narrow; a controlled view is always yours', () => {
     const { unmount } = render(<Host openView={undefined} defaultView="split" />)
     press()
-    expect(place()).toBe('fullscreen split')
+    expect(place()).toBe('docked split')
     press()
     press()
     expect(place()).toBe('docked conversation')
@@ -490,16 +490,16 @@ describe('useDataSquaresChat(): the 0.7 opening rules hold (review 1)', () => {
   it('a defaultView is the first opening\'s only; openView is every opening\'s', () => {
     const { unmount } = render(<HookHost defaultView="split" />)
     press()
-    expect(place()).toBe('fullscreen split')
+    expect(place()).toBe('docked split')
     press()
     press()
     expect(place()).toBe('docked conversation')
     unmount()
     render(<HookHost openView="split" />)
     press()
-    expect(place()).toBe('fullscreen split')
+    expect(place()).toBe('docked split')
     press()
     press()
-    expect(place()).toBe('fullscreen split')
+    expect(place()).toBe('docked split')
   })
 })

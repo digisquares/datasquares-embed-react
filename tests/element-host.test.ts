@@ -40,9 +40,8 @@ describe('<datasquares-chat> with the page\'s own launcher', () => {
     expect(el.view).toBe('split')
     const sim = simulateChat(frameOf(el)!)
     sim.ready()
-    expect(sim.mode).toMatchObject({ mode: 'fullscreen', layout: 'split', closable: true, escape: 'close' })
-    // Opened straight into split: its way back is the dock, which the switch offers (no Exit control needed).
-    expect(sim.mode).toMatchObject({ exitPlace: 'docked' })
+    // 0.8: split is docked (about twice the side panel's width), with its Close and the dock's Esc.
+    expect(sim.mode).toMatchObject({ mode: 'panel', place: 'docked', layout: 'split', closable: true, escape: 'close' })
     sim.requestView('side')
     expect(el.view).toBe('side')
     sim.requestMode('minimized')
@@ -85,7 +84,7 @@ describe('<datasquares-chat> with the page\'s own launcher', () => {
     sim.ready()
     expect(sim.mode).not.toHaveProperty('escape')
     document.body.replaceChildren()
-    const old = chat({ view: 'split', views: 'side split' })
+    const old = chat({ view: 'fullscreen', views: 'side fullscreen' })
     const s2 = simulateChat(frameOf(old)!)
     s2.ready()
     expect(s2.mode).not.toHaveProperty('closable')

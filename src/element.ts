@@ -46,6 +46,7 @@ import { DEFAULT_LOAD_TIMEOUT_MS, FrameChannel, TokenShapeError, type EmbedError
 import { DEFAULT_TEXTS, boundedTexts, errorText, keyboardIsOurs, setTextsCommand, textsOf, type ChatTexts } from './chat-host.js'
 import {
   DEFAULT_DOCK_WIDTH,
+  splitWidthOf,
   dockStyle,
   dockTopOf,
   dockedWidth,
@@ -330,6 +331,7 @@ export class DataSquaresChatElement extends FrameElement {
     'launcher',
     'dock-side',
     'dock-width',
+    'split-width',
     'dock-top',
     'dock-push',
     'open-view',
@@ -385,6 +387,19 @@ export class DataSquaresChatElement extends FrameElement {
     } else if (this.escapeCloses() && keyboardIsOurs(this)) this.open = false
   }
   private readonly onNarrow = () => this.draw()
+  /** 0.8: a docked split follows the window's width (its clamp keeps a quarter of the window the page's). */
+  private readonly onResize = () => {
+    if (this.mode === 'docked' && this.layout === 'split') this.draw()
+  }
+
+  /** The px the dock is drawn at: the side panel's (`dock-width`), or 0.8's docked split (`split-width`, clamped). */
+  private dockWidthNow(): number {
+    const asked = pxOf(this.getAttribute('dock-width'))
+    const side = asked > 0 ? asked : DEFAULT_DOCK_WIDTH
+    if (this.layout !== 'split') return side
+    const split = pxOf(this.getAttribute('split-width'))
+    return splitWidthOf(split > 0 ? split : null, side, typeof window !== 'undefined' ? window.innerWidth : 1280)
+  }
 
   constructor() {
     super()
@@ -487,6 +502,7 @@ export class DataSquaresChatElement extends FrameElement {
       this.narrow.addEventListener?.('change', this.onNarrow)
     }
     window.addEventListener('keydown', this.onKey)
+    window.addEventListener('resize', this.onResize)
     this.ownerDocument.addEventListener('focusin', this.onFocusIn)
     const active = this.ownerDocument.activeElement
     if (active instanceof HTMLElement && active !== this && active !== this.ownerDocument.body) this.lastOutside = active
@@ -513,6 +529,7 @@ export class DataSquaresChatElement extends FrameElement {
   disconnectedCallback(): void {
     this.narrow?.removeEventListener?.('change', this.onNarrow)
     window.removeEventListener('keydown', this.onKey)
+    window.removeEventListener('resize', this.onResize)
     this.unfollow?.()
     this.unfollow = null
     this.dockWatch?.stop()
@@ -825,7 +842,7 @@ export class DataSquaresChatElement extends FrameElement {
       this.dockTopPx = px
       if (this.mode === 'docked') {
         this.box.style.top = `${px}px`
-        if (this.open) this.tellDock({ side: this.dockSideNow(), width: dockedWidth(pxOf(this.getAttribute('dock-width')) > 0 ? pxOf(this.getAttribute('dock-width')) : DEFAULT_DOCK_WIDTH, this.narrow?.matches === true), top: px })
+        if (this.open) this.tellDock({ side: this.dockSideNow(), width: dockedWidth(this.dockWidthNow(), this.narrow?.matches === true), top: px })
       }
     })
     this.dockWatch = { key, stop }
@@ -863,8 +880,7 @@ export class DataSquaresChatElement extends FrameElement {
 
     // The box, by mode.
     const narrow = this.narrow?.matches === true
-    const widthAsked = pxOf(this.getAttribute('dock-width'))
-    const dockWidthPx = widthAsked > 0 ? widthAsked : DEFAULT_DOCK_WIDTH
+    const dockWidthPx = this.dockWidthNow()
     this.watchDock(mode === 'docked' && open)
     const s = this.box.style
     s.cssText = ''

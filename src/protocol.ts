@@ -296,7 +296,8 @@ export type ChatView = 'side' | 'fullscreen' | 'split'
 export const CHAT_VIEWS: Readonly<Record<ChatView, { mode: ChatMode; layout: ChatLayout }>> = {
   side: { mode: 'docked', layout: 'conversation' },
   fullscreen: { mode: 'fullscreen', layout: 'conversation' },
-  split: { mode: 'fullscreen', layout: 'split' },
+  // 0.8: split is a docked panel about twice the side panel's width (it covered the window before).
+  split: { mode: 'docked', layout: 'split' },
 }
 
 const VIEW_NAMES: ReadonlySet<unknown> = new Set<ChatView>(['side', 'fullscreen', 'split'])
