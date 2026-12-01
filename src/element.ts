@@ -628,6 +628,13 @@ export class DataSquaresChatElement extends FrameElement {
       this.goTo(this.views?.includes('side') ? CHAT_VIEWS.side : { mode: this.namedPlace === 'docked' ? 'docked' : 'panel', layout: 'conversation' }, false)
     }
     this.firstOpening = false
+    // Opened straight into full screen: its way back is the place named, else the dock (the place it was closed in is
+    // nowhere the person saw).
+    if (this.mode === 'fullscreen') {
+      const named = this.namedPlace && this.namedPlace !== 'fullscreen' ? (this.namedPlace as ChatMode) : undefined
+      this.backTo = { mode: startedFullScreenBack(named, this.views), layout: 'conversation' }
+      this.draw()
+    }
     this.openedView = isChatView(start) ? start : chatViewOf(this.mode, this.layout)
   }
   private firstOpening = true

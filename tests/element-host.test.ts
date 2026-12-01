@@ -41,6 +41,8 @@ describe('<datasquares-chat> with the page\'s own launcher', () => {
     const sim = simulateChat(frameOf(el)!)
     sim.ready()
     expect(sim.mode).toMatchObject({ mode: 'fullscreen', layout: 'split', closable: true, escape: 'close' })
+    // Opened straight into split: its way back is the dock, which the switch offers (no Exit control needed).
+    expect(sim.mode).toMatchObject({ exitPlace: 'docked' })
     sim.requestView('side')
     expect(el.view).toBe('side')
     sim.requestMode('minimized')
