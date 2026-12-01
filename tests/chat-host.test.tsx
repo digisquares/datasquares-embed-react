@@ -355,3 +355,37 @@ describe('a slower state', () => {
     await waitFor(() => expect(true).toBe(true))
   })
 })
+
+describe('nothing named: every opening starts narrow (the owner, 1 Dec)', () => {
+  it('opens in the side panel where views allows it, also after the person went to split and closed it', () => {
+    render(<Host openView={undefined} />)
+    press()
+    expect(place()).toBe('docked conversation')
+    const chat = simulateChat(frame())
+    chat.ready()
+    chat.requestView('split')
+    expect(place()).toBe('fullscreen split')
+    chat.requestMode('minimized')
+    press()
+    expect(place()).toBe('docked conversation')
+  })
+
+  it('without the side panel among the views, a panel; never split or full screen by default', () => {
+    render(<Host openView={undefined} views={['split', 'fullscreen']} />)
+    press()
+    expect(place()).toBe('panel conversation')
+  })
+
+  it('a defaultView is the first opening\'s; later openings start narrow; a controlled view is always yours', () => {
+    const { unmount } = render(<Host openView={undefined} defaultView="split" />)
+    press()
+    expect(place()).toBe('fullscreen split')
+    press()
+    press()
+    expect(place()).toBe('docked conversation')
+    unmount()
+    render(<Host openView={undefined} view="fullscreen" />)
+    press()
+    expect(place()).toBe('fullscreen conversation')
+  })
+})

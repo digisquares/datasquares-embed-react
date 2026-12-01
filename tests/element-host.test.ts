@@ -134,3 +134,32 @@ describe('<datasquares-chat> with the page\'s own launcher', () => {
     expect(getToken).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('<datasquares-chat>: nothing named, every opening starts narrow', () => {
+  it('the side panel where views allows it, after split too; else a panel', () => {
+    const el = chat({ launcher: 'false', views: 'side split fullscreen' })
+    el.setOpen(true)
+    expect(el.view).toBe('side')
+    el.setView('split')
+    el.open = false
+    el.setOpen(true)
+    expect(el.view).toBe('side')
+    document.body.replaceChildren()
+    const other = chat({ launcher: 'false', views: 'split fullscreen' })
+    other.setOpen(true)
+    expect(other.mode).toBe('panel')
+  })
+
+  it('a view named at the start is the first opening\'s; open-view="split" is every opening\'s', () => {
+    const el = chat({ launcher: 'false', views: 'side split', view: 'split' })
+    el.setOpen(true)
+    expect(el.view).toBe('split')
+    el.open = false
+    el.setOpen(true)
+    expect(el.view).toBe('side')
+    el.open = false
+    el.setAttribute('open-view', 'split')
+    el.setOpen(true)
+    expect(el.view).toBe('split')
+  })
+})

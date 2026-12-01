@@ -489,6 +489,11 @@ export class DataSquaresChatElement extends FrameElement {
     const mode = this.mode
     this.backTo = mode === 'fullscreen' ? { mode: startedFullScreenBack(undefined, this.views), layout: 'conversation' } : { mode, layout: this.layout }
     this.wasOpen = this.open
+    if (this.namedPlace === null) {
+      const v = this.getAttribute('view')
+      const m = this.getAttribute('mode')
+      this.namedPlace = isChatView(v) ? CHAT_VIEWS[v].mode : m && CHAT_MODES.has(m) ? m : null
+    }
     // Open from the start: an opening (its view, and where Esc closes it).
     if (this.open) this.opened()
     this.follow()
@@ -617,8 +622,17 @@ export class DataSquaresChatElement extends FrameElement {
   private opened(): void {
     const start = this.getAttribute('open-view')
     if (isChatView(start)) this.goTo(CHAT_VIEWS[start], false)
+    else if (this.hostOwns() && this.mode !== 'inline' && !(this.firstOpening && this.namedPlace !== null)) {
+      // Nothing named (no open-view, and no view or mode of the page's for the first opening): the narrowest — the
+      // side panel where views allows it, else the mode the page named if it folds, else a panel.
+      this.goTo(this.views?.includes('side') ? CHAT_VIEWS.side : { mode: this.namedPlace === 'docked' ? 'docked' : 'panel', layout: 'conversation' }, false)
+    }
+    this.firstOpening = false
     this.openedView = isChatView(start) ? start : chatViewOf(this.mode, this.layout)
   }
+  private firstOpening = true
+  /** The view or mode the page named at the start (for its first opening). */
+  private namedPlace: string | null = null
 
   private folds(): boolean {
     return this.mode === 'panel' || this.mode === 'docked'

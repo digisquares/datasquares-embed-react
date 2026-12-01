@@ -365,6 +365,9 @@ function finderOf(target: Exclude<ChatPageElement, null> ): () => Element | null
   return () => (target as RefObject<Element | null>).current ?? null
 }
 
+/** The views a host allows, from its prop (undefined: none named). */
+const views0 = (list: readonly ChatView[] | undefined) => (list === undefined ? undefined : chatViewsOf(list))
+
 /** A dock's `top` as watchDockTop takes it. */
 function dockTarget(top: ChatDockTop | undefined): DockTopSource {
   if (top === undefined || top === null) return null
@@ -478,10 +481,26 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
   // `openView`: an opening starts there, in the same update as the opening (your view or mode hears it after).
   const openView = props.openView && isChatView(props.openView) ? props.openView : null
   const lastOpen = useRef(false)
+  const firstOpening = useRef(true)
   const opening = rawOpen && !lastOpen.current
-  const openPreset = opening && openView ? CHAT_VIEWS[openView] : null
   const hostMode = preset?.mode ?? props.mode ?? ownMode
   const hostLayout = preset?.layout ?? props.layout ?? ownLayout
+  // Where an opening starts: `openView` when you named one. With your own launcher and nothing named (no `openView`, no
+  // `view` or `mode` of yours, and no `defaultView` / `defaultMode` for the first opening), the narrowest: the side
+  // panel where `views` allows it, else the place `defaultMode` named if it folds, else a panel — never split or full
+  // screen by default.
+  const narrowest: { mode: ChatMode; layout: ChatLayout } = views0(props.views)?.includes('side')
+    ? CHAT_VIEWS.side
+    : { mode: props.defaultMode === 'docked' ? 'docked' : 'panel', layout: 'conversation' }
+  const namedFirst = firstOpening.current && (props.defaultView !== undefined || props.defaultMode !== undefined)
+  const openPreset =
+    !opening || hostMode === 'inline'
+      ? null
+      : openView
+        ? CHAT_VIEWS[openView]
+        : hostOwns && props.view === undefined && props.mode === undefined && !namedFirst
+          ? narrowest
+          : null
   const mode = openPreset?.mode ?? hostMode
   const layout = openPreset?.layout ?? hostLayout
   // A chat that shows keeps showing when it moves to a panel or a dock: open in the same update as the move (the
@@ -555,6 +574,7 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
     lastOpen.current = rawOpen
     if (!rawOpen || was) return
     setOpenedView(openView ?? chatViewOf(mode, layout))
+    firstOpening.current = false
     if (openPreset) change(openPreset, { mode: hostMode, layout: hostLayout })
     // eslint-disable-next-line react-hooks/exhaustive-deps -- at each opening only
   }, [rawOpen])
