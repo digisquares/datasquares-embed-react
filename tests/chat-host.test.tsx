@@ -364,7 +364,7 @@ describe('a slower state', () => {
   })
 })
 
-describe('nothing named: every opening starts narrow (the owner, 1 Dec)', () => {
+describe('nothing named: every opening starts narrow', () => {
   it('opens in the side panel where views allows it, also after the person went to split and closed it', () => {
     render(<Host openView={undefined} />)
     press()
@@ -398,7 +398,7 @@ describe('nothing named: every opening starts narrow (the owner, 1 Dec)', () => 
   })
 })
 
-describe('downloads (row 245)', () => {
+describe('downloads', () => {
   it('the host can only narrow: false offers none, a list names the formats; not set, the app decides; the frame may download', () => {
     const { rerender } = render(<DataSquaresChat baseUrl={BASE} getToken={getToken} defaultMode="inline" />)
     expect(new URL(frame().src).searchParams.has('downloads')).toBe(false)
@@ -411,7 +411,7 @@ describe('downloads (row 245)', () => {
   })
 })
 
-describe('review 1 (0.7.0)', () => {
+describe('0.7.0: the opening rules, more cases', () => {
   it('downloads from a plain-JS page never throws: null and true are not set, a string is read as a list, junk offers none; a warning says why', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const src = () => new URL(frame().src).searchParams.get('downloads')
@@ -464,7 +464,7 @@ describe('review 1 (0.7.0)', () => {
   })
 })
 
-describe('useDataSquaresChat(): the 0.7 opening rules hold (review 1)', () => {
+describe('useDataSquaresChat(): the 0.7 opening rules hold', () => {
   function HookHost(options: Parameters<typeof useDataSquaresChat>[0] & { views?: DataSquaresChatProps['views'] }) {
     const { views = ['side', 'split', 'fullscreen'], ...rest } = options
     const chat = useDataSquaresChat(rest)

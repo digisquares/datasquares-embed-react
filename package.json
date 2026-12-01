@@ -1,6 +1,6 @@
 {
   "name": "@digisquares/datasquares-react",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "React SDK and web components for DataSquares: embed dashboards, reports and presentations (one or a menu of them, in your own look) and the DataSquares AI chat over them, or on its own as an AI data analyst over your data models, with typed events, host-side controls, each person's signed token from your server, and stand-ins for your tests.",
   "type": "module",
   "main": "./dist/index.js",
@@ -13,6 +13,13 @@
     },
     "./server": {
       "types": "./dist/server.d.ts",
+      "workerd": "./dist/server.js",
+      "worker": "./dist/server.js",
+      "edge-light": "./dist/server.js",
+      "deno": "./dist/server.js",
+      "bun": "./dist/server.js",
+      "node": "./dist/server.js",
+      "browser": "./dist/server-browser.js",
       "import": "./dist/server.js",
       "default": "./dist/server.js"
     },
@@ -35,7 +42,8 @@
     "CHANGELOG.md"
   ],
   "sideEffects": [
-    "./dist/element.js"
+    "./dist/element.js",
+    "./dist/server-browser.js"
   ],
   "engines": {
     "node": ">=20"

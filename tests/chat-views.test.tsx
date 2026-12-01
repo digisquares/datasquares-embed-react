@@ -391,7 +391,7 @@ describe('the named views', () => {
   })
 })
 
-describe('0.6 review round', () => {
+describe('0.6: more cases', () => {
   it('a hook or a controlled view that starts in full screen goes back to the dock when the side panel is allowed', () => {
     let hook: UseDataSquaresChat | null = null
     function Host() {
@@ -508,7 +508,7 @@ describe('0.6 review round', () => {
   })
 })
 
-describe('0.6 second review round', () => {
+describe('0.6: more cases (2)', () => {
   it('a controlled view moved from full screen to side keeps the chat showing; a folded panel moved to side stays folded', () => {
     const onOpenChange = vi.fn()
     const { rerender } = render(<DataSquaresChat baseUrl={BASE} getToken={getToken} view="fullscreen" views={ALL} onOpenChange={onOpenChange} />)
@@ -639,7 +639,7 @@ function fakeCanvas() {
   return vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => ctx) as never)
 }
 
-describe('0.6 third review round', () => {
+describe('0.6: more cases (3)', () => {
   it('reads any CSS colour as painted bytes: oklch, lab, color() and color-mix get the ink that reads', async () => {
     fakeCanvas()
     expect(inkOn('oklch(0.95 0.12 100)')).toBe('#000000')
@@ -696,7 +696,7 @@ describe('0.8: split is a docked panel about twice the side panel\'s width', () 
     expect(splitWidthOf(-5, 420, 1440)).toBe(840)
   })
 
-  it('SDK-2: a split that cannot show both panes (the frame under 760 px) docks at the side panel\'s width, never wider', () => {
+  it('a split that cannot show both panes (the frame under 760 px) docks at the side panel\'s width, never wider', () => {
     // 800 and 1024 px windows: a quarter kept leaves less than 761 px, so the dock is the side panel's.
     expect(splitWidthOf(undefined, 460, 800)).toBe(460)
     expect(splitWidthOf(undefined, 460, 1024)).toBe(460)

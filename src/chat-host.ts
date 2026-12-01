@@ -128,3 +128,82 @@ export function keyboardIsOurs(box: Element | null): boolean {
   if (!active || active === document.body || active === document.documentElement) return true
   return box?.contains(active) === true
 }
+
+/**
+ * 0.9.0: full screen is a modal dialog, so the page under it is out of reach: every part of the page beside the
+ * chat (each sibling of the chat and of its ancestors, up to the body) is made `inert` while it shows, so Tab stays in
+ * the chat and a screen reader reads only it. Parts the page had made inert itself are left as they were. Returns the
+ * way back. Two chats full screen at once: only the last one shown is live, and the one under it is live again when
+ * it goes.
+ */
+export function inertBeside(keep: Element): () => void {
+  const top = fullScreens.at(-1)
+  if (top) {
+    top.undo?.()
+    top.undo = null
+  }
+  const entry: { keep: Element; undo: (() => void) | null } = { keep, undo: inertAround(keep) }
+  fullScreens.push(entry)
+  return () => {
+    const at = fullScreens.indexOf(entry)
+    if (at < 0) return
+    fullScreens.splice(at, 1)
+    entry.undo?.()
+    entry.undo = null
+    const next = fullScreens.at(-1)
+    if (at === fullScreens.length && next && next.keep.isConnected && !next.undo) next.undo = inertAround(next.keep)
+  }
+}
+
+/**
+ * Full screen: the page behind does not scroll. One lock for every chat shown full screen: the page's own overflow is
+ * kept when the first locks and given back when the last lets go, in whatever order they close. Returns the release.
+ */
+export function lockPageScroll(): () => void {
+  if (scrollLocks++ === 0) {
+    pageOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+  }
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    if (--scrollLocks === 0) document.body.style.overflow = pageOverflow
+  }
+}
+let scrollLocks = 0
+let pageOverflow = ''
+
+/** The full screen chats shown, the last on top. */
+const fullScreens: Array<{ keep: Element; undo: (() => void) | null }> = []
+
+function inertAround(keep: Element): () => void {
+  const changed: Element[] = []
+  let node: Element | null = keep
+  while (node && node.parentElement && node !== node.ownerDocument.body) {
+    for (const sibling of Array.from(node.parentElement.children)) {
+      if (sibling === node || sibling.hasAttribute('inert') || /^(SCRIPT|STYLE|LINK|TEMPLATE|META)$/.test(sibling.tagName)) continue
+      sibling.setAttribute('inert', '')
+      changed.push(sibling)
+    }
+    node = node.parentElement
+  }
+  return () => {
+    for (const el of changed) el.removeAttribute('inert')
+  }
+}
+
+/**
+ * 0.9.0: run `fn` once the host page is idle (its own work first), at the latest after `ms`; returns a cancel. Where
+ * the browser has no idle callback, after a short delay.
+ */
+export function whenIdle(fn: () => void, ms = 2000): () => void {
+  const w = typeof window !== 'undefined' ? (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void }) : null
+  if (!w) return () => {}
+  if (typeof w.requestIdleCallback === 'function' && typeof w.cancelIdleCallback === 'function') {
+    const id = w.requestIdleCallback(fn, { timeout: ms })
+    return () => w.cancelIdleCallback!(id)
+  }
+  const t = setTimeout(fn, 300)
+  return () => clearTimeout(t)
+}

@@ -54,6 +54,8 @@ export interface FrameChannelOptions {
   /** The person's signed token, asked for when the frame asks (session embeds and the chat). */
   getToken?: () => Promise<string>
   loadTimeoutMs: number
+  /** 0.9.0, the chat: loadTimeoutMs runs from being pointed at its address to its ds:ready. */
+  untilReady?: boolean
   /** Command kinds of which only the last waits for the frame. */
   lastWins: ReadonlySet<EmbedInMessage['type']>
   /** Command kinds whose last one is sent again when the page in the frame loads itself again. */
@@ -96,11 +98,41 @@ export class FrameChannel {
     this.readySeen = false
     this.loads = 0
     clearTimeout(this.timer)
+    this.timer = undefined
     this.setStatus('loading')
+    if (this.o.untilReady && this.iframe) this.armUntilReady()
+  }
+
+  /** The chat: until its ds:ready, counted from its address (or from its iframe's load, when that came after). */
+  private armUntilReady(): void {
+    const { loadTimeoutMs, embedOrigin } = this.o
+    if (loadTimeoutMs <= 0 || this.timer !== undefined || this.readySeen) return
+    this.timer = setTimeout(() => {
+      this.timer = undefined
+      if (this.readySeen) return
+      this.report({
+        kind: 'timeout',
+        cause: new Error(
+          `The DataSquares chat at ${embedOrigin} did not say it was ready within ${loadTimeoutMs} ms. Check that base-url is right, ` +
+            "that this page's Content-Security-Policy allows it in frame-src, that this site is on the embed's allowed domains, " +
+            'and that no referrerpolicy="no-referrer" hides this page from it.',
+        ),
+      })
+    }, loadTimeoutMs)
+  }
+
+  private disarm(): void {
+    clearTimeout(this.timer)
+    this.timer = undefined
   }
 
   /** The frame finished loading: its page now has loadTimeoutMs to speak. */
   frameLoaded(): void {
+    if (this.o.untilReady) {
+      this.loads += 1
+      this.armUntilReady()
+      return
+    }
     clearTimeout(this.timer)
     this.loads += 1
     const { loadTimeoutMs, embedOrigin } = this.o
@@ -161,7 +193,7 @@ export class FrameChannel {
     if (!isEmbedOutMessage(event.data)) return
     if (!this.live) {
       this.live = true
-      clearTimeout(this.timer)
+      if (!this.o.untilReady) this.disarm()
       const waiting = this.queue
       this.queue = []
       for (const msg of waiting) this.send(msg)
@@ -172,10 +204,12 @@ export class FrameChannel {
         // The page loaded itself again (it said ready before, or the frame loaded twice): it knows nothing of the host.
         if (this.readySeen || this.loads > 1) for (const kept of this.kept.values()) this.send(kept)
         this.readySeen = true
+        this.disarm()
         this.loads = Math.min(this.loads, 1)
         this.setStatus('ready')
         break
       case 'ds:error':
+        this.disarm()
         this.report(embedErrorOf(msg))
         break
       case 'ds:token-request':

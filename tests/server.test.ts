@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
  *
- * The server-side signer for the two-key design (DataSquares AI plan chapter 12): the host's server signs, with its
+ * The server-side signer for the two-key design: the host's server signs, with its
  * embed app's key, a short-lived token for each person. HS256 with the key's id in the header, ten minutes at most,
  * a fresh nonce each time. The signature is checked here with Web Crypto's HMAC, as DataSquares checks it.
  */
@@ -61,7 +61,7 @@ describe('signEmbedToken (server only)', () => {
 })
 
 describe('signEmbedToken: a presentation', () => {
-  it('signs a session that opens a presentation (PRES-37), as one that opens a dashboard or a report', async () => {
+  it('signs a session that opens a presentation, as one that opens a dashboard or a report', async () => {
     const content: SignEmbedTokenInput['content'] = { type: 'presentation', id: 'c0ffee00-2a4c-4e0b-9f53-6f4c3b9a1e04' }
     const claims = decode((await signEmbedToken({ ...KEY, sub: 'person-7', content })).split('.')[1]!)
     expect(claims.content).toEqual({ type: 'presentation', id: 'c0ffee00-2a4c-4e0b-9f53-6f4c3b9a1e04' })

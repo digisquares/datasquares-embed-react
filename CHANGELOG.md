@@ -1,5 +1,98 @@
 # Changelog
 
+## 0.9.0
+
+Minor, not a patch: on a phone every docked or full screen view now shows as
+full screen, a default a host can see.
+
+### Changed
+
+- **Opening at once, when you ask for it** (`prepare`, off by default). The
+  chat can load while it is closed, so opening shows it at once (about 1.4 s
+  to about 0.1 s against a local server). Preparing costs, in every tab that
+  prepares, whether the chat is opened or not: one call of your `getToken`
+  (or `token-url`), one embed session (the sessions route allows about 40 a
+  minute from one address, so an office behind one address shares that), and
+  the chat's page (measured on a development server: about 330 requests and
+  about 40 MB of memory). So:
+  - `prepare="intent"` with `prepareOn` (`prepare-on`, a selector of your
+    button): prepares on the first pointer over, or focus of, your button.
+    Recommended for a page with its own Ask AI button.
+  - `chat.prepare()` (the handle, or the element's method): when your page
+    decides.
+  - `prepare="idle"` (or `prepare`): once your page is idle, in every page view.
+  Never while the tab is hidden. A prepared chat nobody opens is let go after
+  50 minutes, before its session would renew (no hourly `getToken` in a tab
+  nobody uses); the next intent, `prepare()` or opening loads it again, but not
+  idle time: idle preparing runs once a page view. A preparation that failed
+  while closed is tried again once, by itself, when the chat opens, and its
+  error is told (`onError`, `ds-error`) only if that try fails too. A
+  chat session counts no view. A prepared chat is not shared across remounts
+  or tabs: a page that unmounts and mounts the chat again (a route change in a
+  single-page app) prepares again, so keep the chat mounted above your routes.
+- **The load timer** (`loadTimeoutMs`, `load-timeout`) runs from the frame
+  being pointed at its address to the chat's `ds:ready`, its token and session
+  included (it ran from the frame's load event to its first message).
+- **Close from full screen with our launcher** goes back to its place without
+  reporting it: no `onViewChange` / `ds-view-change` for a view nobody picked
+  (the element's way back is no longer a cancelable event).
+- **Try again on a dark error state** is near-white with a light edge when no
+  colour is given (it was near-black, and could not be seen).
+- **The keyboard stays in the chat** across Try again and a new `identity`:
+  on the new frame when it was in the chat before.
+- Each chat frame has a `name` of its own, so what the chat page keeps across
+  its own reloads is that chat's, not shared by two chats in a tab.
+- **The loading and error states in the chat's own look.** With no
+  `theme`, they take the look the chat last said in this browser (kept per
+  DataSquares address), not always light: a dark app no longer opens on white.
+  The first opening in a browser stays light; `theme` or `themeTokens` still win.
+- **On a phone, one view.** At 640 px or narrower a docked or full screen chat
+  shows as full screen, the conversation alone: the chat is told
+  `views: ['fullscreen']` with no way back, so it offers Close and no view
+  switch. `data-ds-chat-mode` / `data-ds-chat-layout` (the element's
+  `data-mode` / `data-layout`) say what shows. Your `view` and
+  `onViewChange` are unchanged; your view comes back when the window widens.
+  Where `views` leaves out `fullscreen`, the dock stays (the whole width) and
+  a split says `conversation`.
+- **Full screen keeps the keyboard.** While it shows, the page beside it is
+  `inert` (each sibling of the chat and of its ancestors up to the body; what
+  your page made inert itself is left alone), so Tab stays in the chat. It
+  comes back when the chat closes, leaves full screen or unmounts.
+- **`theme="host"` reads your page where the chat is placed**: the
+  background of the nearest element that paints one (an app that keeps its
+  colours on its root `<div>`, not on the body, no longer gets black text on
+  a dark chat), the text colour and font there, and the nearest `dark` /
+  `light` mark (else the background read, else the system's). Colours are sent
+  as `rgb()` whatever your CSS wrote them in, a faint one laid over what is
+  under it; a text colour is sent only with the background it was read on.
+- **Readable in every colour syntax.** The chat holds every pair it draws to
+  4.5:1 — text on the background and the surface, quieter text, text on the
+  brand colour — for tokens in `oklch()`, `hsl()`, a name or with alpha too
+  (only hex and `rgb()` were checked), measured against the token or else the
+  chat's own colour there. Menus (Download) and tooltips take the tokens.
+- **The signer runs on your server only.** `signEmbedToken`,
+  `createEmbedTokenHandler` and `createEmbedTokenMiddleware` throw where
+  there is a `document`, and `/server` has a `browser` export condition: a
+  bundler building for the browser gets a stand-in that throws as it loads.
+  Server runtimes are named first (`workerd`, `worker`, `edge-light`, `deno`,
+  `bun`, `node`), so Cloudflare Workers and Next.js edge routes get the signer.
+  Server rendering is unaffected.
+- **Two chats full screen at once**: only the last one shown is live (the
+  other was left inert with the page); the one under it is live again when it
+  closes, and the page scrolls again once both are closed, in either order.
+- **A server render with `theme="host"`** says light, and so does its
+  hydration (they matched only on a light page); then the frame takes your
+  page's mode.
+
+### Added
+
+- `hostThemeRoot` (`host-theme-root`): the element of your page whose look
+  `theme="host"` takes (an element, or a selector such as `#root`).
+
+- Protocol (additive): `ds:ready` from the chat carries `look` (`dark`, and
+  its `background`, `text`, `mutedText` and `primary` colours). `simulateChat`'s
+  `ready({ look })` sends it. A chat page before 0.9.0 sends none.
+
 ## 0.8.0
 
 ### Changed
@@ -51,6 +144,16 @@
 
 ### Added
 
+- **Theme tokens** (`themeTokens`, `theme-tokens` as JSON or the property):
+  `primary`, `primaryForeground`, `background`, `surface`, `text`, `mutedText`,
+  `border`, `radius`, `shadow`, `font` and `chartColors`, one set or
+  `{ light, dark }`; each falls back to the embed app's look. Colours are CSS
+  colour syntax only; a bad value is left out with a warning while you build.
+  The loading and error states take them. New protocol command
+  `ds:set-theme` (a chat page before 0.8 ignores it).
+- `theme="host"`: the chat reads your page's background, text colour, font
+  and brand colour (`hostPrimaryVariable`, `host-primary-variable`; default
+  `--primary`) and follows its dark mode live, without reopening.
 - `splitWidth` (`split-width`): the docked split's width in px, clamped as
   above.
 - `--ds-chat-dock-width` and `--ds-chat-dock-side` on the page's root while a

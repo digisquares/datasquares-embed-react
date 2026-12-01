@@ -2,7 +2,7 @@
  * @vitest-environment node
  *
  * signEmbedToken refuses, on the publisher's server and in words, every input DataSquares would refuse when it reads
- * the token (datasquares-api embed-token.ts) — rather than signing a token the embed can only show it could not start.
+ * the token (the DataSquares server's rules) — rather than signing a token the embed can only show it could not start.
  */
 import { describe, expect, it } from 'vitest'
 import { signEmbedToken, type SignEmbedTokenInput } from '../src/server.js'

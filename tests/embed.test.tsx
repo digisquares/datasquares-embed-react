@@ -199,7 +199,7 @@ describe('isEmbedOutMessage', () => {
   })
 })
 
-// ── Two keys (DataSquares AI plan chapter 12): the person's signed token ──────────────────────────────────────────
+// ── Two keys: the person's signed token ──────────────────────────────────────────
 // The host's server signs a short-lived token for each person with its embed app's key; the browser carries only that
 // token, and never in a URL: the embed asks for it (ds:token-request) and the component answers with getToken().
 
@@ -273,7 +273,7 @@ describe('isEmbedOutMessage: the token request', () => {
   })
 })
 
-// ── PRES-37: a presentation embeds too (in present mode), and says so when it is ready ──────────────────────────────
+// ── A presentation embeds too (in present mode), and says so when it is ready ──────────────────────────────
 
 describe('an embedded presentation', () => {
   it('is ready as a presentation: the host hears it, with no pages', () => {

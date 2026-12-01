@@ -32,6 +32,8 @@ each person, **your server** signs a short-lived token with that key: the
 person's id. The browser only ever carries that token, and the embed swaps it
 for a session bound to your site.
 
+> Signing runs on your server only: never put your embed key in a browser bundle.
+
 ```ts
 // On YOUR server: an Express route your page calls
 import { createEmbedTokenMiddleware } from '@digisquares/datasquares-react/server'
@@ -69,6 +71,20 @@ Both answer `200` with the token (`Cache-Control: no-store`), `401` when
 `claims` returns nothing (no one signed in), and `500` — without the reason —
 when signing fails; `onError` (default `console.error`) hears why. To sign by
 hand, `signEmbedToken({ clientId, keyId, secret, ...claims })` returns the token.
+
+### Keep the key on your server
+
+- Import `@digisquares/datasquares-react/server` only in server code. In a
+  page (where there is a `document`) the signer and both route factories
+  throw, and a bundler building for the browser gets a stand-in that throws as
+  it loads: "runs on your server only: never put your embed key in a browser
+  bundle". Cloudflare Workers, Next.js edge routes, Deno, Bun and Node get the
+  signer.
+- Never give the secret's variable a public prefix (`VITE_`, `NEXT_PUBLIC_`,
+  `REACT_APP_`): those are copied into the browser bundle.
+- Never commit it: keep it in your server's secret store or environment.
+- If it leaks, make a second key in Administration → Settings → Embedding,
+  deploy it, then revoke the old one.
 
 `content` names one dashboard, report or presentation of the app's content, or
 the app's **menu**: `{ type: 'menu' }` for all of it, or `{ type: 'menu',
@@ -164,6 +180,8 @@ export function Analytics() {
 module and can be called from server code. Sign tokens in a route handler with
 `createEmbedTokenHandler` from `@digisquares/datasquares-react/server`
 (above).
+
+> Signing runs on your server only: never put your embed key in a browser bundle.
 
 ## A menu
 
@@ -375,6 +393,13 @@ is still `split` for your page. A dock lies over your page unless you make
 room for it: `dockPush`, or the `--ds-chat-dock-width` and
 `--ds-chat-dock-side` variables the chat sets on your page's root while a dock
 shows.
+
+If your content element is itself the scroller (a `<main>` with
+`overflow: auto`), point `dockPush` at a wrapper around it and let the chat
+pad the wrapper, not the scroller: your page's own scrollbar then sits beside
+the chat instead of under it. For example `dockPush="[data-ask-ai-room]"` on a
+`<div data-ask-ai-room>` around `<main>`. And where your page needs more room
+beside the split (a wide side menu), `splitWidth` sets a narrower split.
 
 `views` lists the views the person may pick: the chat's heading then has one
 switch with those views (and no other Full screen control). On a phone the
@@ -605,6 +630,8 @@ When the page has no dashboard at all, sign a token for the chat alone:
 `viewer_ai`. A `chat` token is always standalone. `signEmbedToken` refuses an
 `id` or `items` beside it, and any other role. `<DataSquaresEmbed>` has
 nothing to show with it.
+
+> Signing runs on your server only: never put your embed key in a browser bundle.
 
 ```ts
 const token = await signEmbedToken({
@@ -897,6 +924,79 @@ It has `ready` (`ready({ items, item })` speaks as a menu), `itemChange`,
 `resize`, `error` (`error(kind, { code })`), `pageChange`, `pointClick`, `filterChange`, `requestToken`,
 `setState` and `send`, and `commands` and `tokens` to assert on. After `reload()` (a new iframe), call `simulateEmbed` again. Never import it
 in application code: it replaces the frame's window.
+
+### Your application's look: theme tokens (0.8)
+
+```tsx
+<DataSquaresChat
+  getToken={getToken}
+  theme="host"                      // your page's background, text, font, brand colour and dark mode
+  themeTokens={{ light: { surface: '#ffffff', border: '#e5e7eb', radius: 'medium' }, dark: { surface: '#111827' } }}
+/>
+```
+
+| Token | |
+|---|---|
+| `primary`, `primaryForeground` | Send and Stop, the person's questions, focus (the foreground is worked out when not given) |
+| `background`, `surface` | The frame; panels, the composer, cards, menus |
+| `text`, `mutedText`, `border` | Text, quieter text, lines |
+| `radius` | `none`, `small`, `medium`, `large`, or px (0 to 24) |
+| `shadow` | `none`, `soft`, `normal` |
+| `font` | `system` or a bundled font (no font URLs) |
+| `chartColors` | 2 to 12 series colours |
+
+Colours are CSS colour syntax only (no `url()`, `var()` or `calc()`), in any
+of its forms (hex, `rgb()`, `hsl()`, `oklch()`, a name, with or without
+alpha). Every pair the chat draws is held to 4.5:1 — text on the background
+and on the surface, quieter text, text on the brand colour — measured against
+your token, else the chat's own colour there; one that would not read is drawn
+black or white instead. Menus and tooltips take the tokens too.
+
+`theme="host"` reads your page where the chat is placed: the background of the
+nearest element that paints one (an app that keeps its colours on its root
+`<div>` included), the text colour and font there, and the nearest `dark` /
+`light` mark. Name the element yourself with `hostThemeRoot` (`#root`, or the
+element; `host-theme-root` on `<datasquares-chat>`). Colours are sent as
+`rgb()`, a faint one laid over what is under it; a text colour is sent only with
+the background it was read on.
+
+Each token falls back to the embed app's look (Administration: its primary,
+surface, text, quieter text and line colours, drawn in the mode they suit).
+With no `theme`, the chat's loading and error states take the look the chat
+last said in this browser (0.9.0, `ds:ready`'s `look`), so a dark app does not
+open on white; the first opening in a browser is light. Pass `theme` to fix it
+from the first opening.
+
+### Opening at once (0.9.0)
+
+The chat loads on its first opening unless you ask it to prepare, while
+closed, so opening shows it at once. Preparing costs, in every tab that does
+it, one `getToken` call, one embed session and the chat's page (measured on a
+development server: about 330 requests and about 40 MB of memory), whether or
+not the chat is opened, so prepare on intent:
+
+```tsx
+<DataSquaresChat launcher={false} open={open} onOpenChange={setOpen}
+  prepare="intent" prepareOn="#ask-ai" ... />
+```
+
+`prepare="intent"` (`prepare-on` on the element) prepares on the first pointer
+over, or focus of, your button; `chat.prepare()` when your page decides;
+`prepare="idle"` once the page is idle, in every page view. Never in a hidden
+tab; a chat nobody opens is let go after 50 minutes (idle preparing runs once
+a page view, so it is not prepared again until intent, `prepare()` or
+opening); a failed preparation is tried again once on opening, and its error
+is told only if that fails too. The load timer runs to the chat's `ds:ready`.
+A prepared chat belongs to its mounted component: one that is unmounted and
+mounted again (a route change in a single-page app) prepares again, so mount
+the chat once, above your routes, and pass it `context` as the page changes.
+
+### On a phone, and in full screen (0.9.0)
+
+At 640 px or narrower, a docked or full screen chat shows full screen with
+Close only (no view switch); `data-ds-chat-mode` and `data-ds-chat-layout` say
+what shows. While full screen shows, the rest of your page is `inert`, so Tab
+stays in the chat.
 
 ## Upgrading from 0.7
 

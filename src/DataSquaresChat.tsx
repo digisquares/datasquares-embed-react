@@ -75,7 +75,8 @@ import {
 } from './protocol.js'
 import { buildChatUrl, chatDownloadsOf, chatDownloadsProblem, embedOrigin as originOf, type ChatDownload, type EmbedFont } from './urls.js'
 import { DEV, isInsecureRemote, warnOnce } from './dev.js'
-import { boundedTexts, errorText, keyboardIsOurs, setTextsCommand, type ChatTexts } from './chat-host.js'
+import { boundedTexts, errorText, inertBeside, keyboardIsOurs, lockPageScroll, whenIdle, setTextsCommand, type ChatTexts } from './chat-host.js'
+import { contrastProblem, frameLookOf, hostIsDark, hostThemeStart, mergeTokens, readHostTheme, recallFrameLook, rememberFrameLook, setThemeCommand, tokensFor, watchHostTheme, type ChatThemeSetting, type ChatThemeTokens, type FrameLook } from './chat-theme.js'
 import { ChatState } from './ChatState.js'
 import { DEFAULT_LOAD_TIMEOUT_MS, useFrameBridge, type EmbedError, type EmbedStatus } from './frame-bridge.js'
 import {
@@ -91,6 +92,8 @@ import {
   requestedPlace,
   selectorFinder,
   setModeCommand,
+  phoneModeCommand,
+  shownView,
   startedFullScreenBack,
   watchDockTop,
   type ChatDock,
@@ -228,6 +231,20 @@ export interface DataSquaresChatProps {
    */
   launcher?: boolean
   /**
+   * 0.9.0: load the chat ahead, while it is still closed, so opening it is instant. Off by default: preparing costs a
+   * call of your `getToken`, an embed session and the chat's page (several hundred requests, tens of MB) in every tab
+   * that prepares, opened or not.
+   *  - `'intent'` (recommended with your own button): on the first pointer over, or focus of, `prepareOn` (your
+   *    button: a selector, an element or a ref).
+   *  - `'idle'` (or `true`): once your page is idle, in every page view.
+   *  - `false` / not set: on the first opening. `prepare()` on the handle prepares when your page decides.
+   * Never while the tab is hidden. A prepared chat never opened is let go before its session needs renewing; a
+   * preparation that failed is tried again once when the chat opens.
+   */
+  prepare?: boolean | 'idle' | 'intent'
+  /** 0.9.0: with `prepare="intent"`, the element whose pointer-over or focus prepares the chat (your button). */
+  prepareOn?: ChatPageElement
+  /**
    * 0.7: the view every opening starts in (`open` going from false to true, `setOpen(true)`, our launcher), and the
    * first one if the chat starts open. In between, the person's switches stand. Without it, a chat opens where it was.
    */
@@ -298,8 +315,23 @@ export interface DataSquaresChatProps {
    * Compared by its contents; null clears it. `setContext()` does the same imperatively.
    */
   context?: ChatContext | null
-  /** `light`, `dark`, or `auto` (follows the viewer's system); omit for the embed app's look. */
-  theme?: 'light' | 'dark' | 'auto'
+  /**
+   * `light`, `dark`, or `auto` (follows the viewer's system); omit for the embed app's look. 0.8: `host` matches your
+   * page — its background, text colour, font and brand colour (`hostPrimaryVariable`), and its dark mode, live.
+   */
+  theme?: 'light' | 'dark' | 'auto' | 'host'
+  /**
+   * 0.8: the chat's theme tokens (primary, background, surface, text, border, radius, shadow, font, chart colours), one
+   * set or `{ light, dark }`; each falls back to the embed app's look. Laid over your page's own with `theme="host"`.
+   */
+  themeTokens?: ChatThemeSetting
+  /** 0.8, `theme="host"`: the CSS variable of your page that holds its brand colour (default `--primary`). */
+  hostPrimaryVariable?: string
+  /**
+   * 0.9.0, `theme="host"`: the element of your page whose look the chat takes (an element, or a selector such as
+   * `#root`). Without it, the chat reads where it is placed, up to the first element that paints a background.
+   */
+  hostThemeRoot?: string | Element
   /** Your brand colour: hex without the hash, or any CSS colour. Also the launcher's. */
   primaryColor?: string
   /** Your logo (https), in the chat's heading. The "Powered by DataSquares" credit always shows. */
@@ -369,7 +401,12 @@ export interface DataSquaresChatHandle {
   setOpen: (open: boolean) => void
   /** Load the chat again from the start (a new token). */
   reload: () => void
+  /** 0.9.0: load the chat now, while it is closed, so the next opening is instant (not while the tab is hidden). */
+  prepare: () => void
 }
+
+/** 0.9.0: a prepared chat nobody opened is let go after this, before its session (an hour) needs renewing. */
+const PREPARED_LIFE_MS = 50 * 60_000
 
 /** An element of the page, found when needed: a selector looked up again each time, an element, a ref's element. */
 function finderOf(target: Exclude<ChatPageElement, null> ): () => Element | null {
@@ -431,6 +468,12 @@ const SERVER_WIDTH = 1280
  */
 function useViewportWidth(): number {
   return useSyncExternalStore(onResize, () => window.innerWidth, () => SERVER_WIDTH)
+}
+
+const noChange = () => () => {}
+/** False in a server render and while hydrating it (so the HTML matches), true from then on and in a client render. */
+function useHydrated(): boolean {
+  return useSyncExternalStore(noChange, () => true, () => false)
 }
 
 const narrowQuery = () => (typeof window.matchMedia === 'function' ? window.matchMedia(NARROW) : null)
@@ -549,6 +592,8 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
     const cb = callbacks.current
     setOwnMode(next.mode)
     setOwnLayout(next.layout)
+    // 0.9.0: Close from full screen goes back to its place quietly: nobody picked that view, so nothing reports it.
+    if (closing.current) return
     if (next.mode !== was.mode) cb.onModeChange?.(next.mode)
     if (next.layout !== was.layout) cb.onLayoutChange?.(next.layout)
     const view = chatViewOf(next.mode, next.layout)
@@ -621,11 +666,61 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
   const hostRef = useRef({ escapeCloses, canClose, backToOpened })
   hostRef.current = { escapeCloses, canClose, backToOpened }
 
-  // The frame loads when the chat is first shown, and stays.
+  // The frame loads when the chat is first shown, and stays. 0.9.0: or ahead, while it is closed, once the page is idle.
   const [mounted, setMounted] = useState(shown)
   useEffect(() => {
     if (shown) setMounted(true)
   }, [shown])
+  const prepareMode = props.prepare === true ? 'idle' : props.prepare === false || props.prepare === undefined ? null : props.prepare
+  const shownEver = useRef(shown)
+  const wasLetGo = useRef(false)
+  if (shown) shownEver.current = true
+  const prepareNow = useCallback(() => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+    setMounted(true)
+  }, [])
+  useEffect(() => {
+    // Idle preparing runs once a page view: after a let-go, only intent, prepare() or opening prepares again.
+    if (mounted || shown || prepareMode !== 'idle' || wasLetGo.current) return
+    // Never while the tab is hidden: when it shows, then once idle.
+    let cancel = () => {}
+    const go = () => {
+      if (document.visibilityState === 'hidden') return
+      document.removeEventListener('visibilitychange', go)
+      cancel = whenIdle(prepareNow)
+    }
+    document.addEventListener('visibilitychange', go)
+    go()
+    return () => {
+      document.removeEventListener('visibilitychange', go)
+      cancel()
+    }
+  }, [mounted, shown, prepareMode, prepareNow])
+  const { prepareOn } = props
+  useEffect(() => {
+    if (mounted || shown || prepareMode !== 'intent' || !prepareOn) return
+    const find = finderOf(prepareOn)
+    const onIntent = (e: Event) => {
+      const button = find()
+      if (button && e.target instanceof Node && button.contains(e.target)) prepareNow()
+    }
+    document.addEventListener('pointerover', onIntent, true)
+    document.addEventListener('focusin', onIntent, true)
+    return () => {
+      document.removeEventListener('pointerover', onIntent, true)
+      document.removeEventListener('focusin', onIntent, true)
+    }
+  }, [mounted, shown, prepareMode, prepareOn, prepareNow])
+  // Prepared but never opened: let go before its session needs renewing (no getToken and new session every hour in a
+  // tab nobody opens the chat in); the next intent or opening loads it again.
+  useEffect(() => {
+    if (!mounted || shown || shownEver.current) return
+    const t = setTimeout(() => {
+      wasLetGo.current = true
+      setMounted(false)
+    }, PREPARED_LIFE_MS)
+    return () => clearTimeout(t)
+  }, [mounted, shown])
 
   const suggestionsKey = (suggestions ?? []).join('\u0000')
   // From untrusted input (a plain-JS page, a config value): never throws; a value the chat does not know narrows.
@@ -633,22 +728,38 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
   const downloadsKey = downloadsNamed === undefined ? undefined : downloadsNamed === false || downloadsNamed.length === 0 ? 'none' : downloadsNamed.join(',')
   const downloadsProblem = DEV ? chatDownloadsProblem(props.downloads) : null
   if (downloadsProblem) warnOnce(warned, `downloads:${downloadsProblem}`, downloadsProblem, 'DataSquaresChat')
+  // 0.8 theme="host": the chat page starts in the host's mode as it is now (later changes are told, not reloaded).
+  // A server render cannot know it: it and its hydration say light, then the frame's address takes the host's mode.
+  const hydrated = useHydrated()
+  const hostDarkAtStart = useRef<boolean | null>(null)
+  if (theme === 'host' && hostDarkAtStart.current === null && hydrated) hostDarkAtStart.current = hostIsDark(document)
+  const urlTheme = theme === 'host' ? (hostDarkAtStart.current ? 'dark' : 'light') : theme
   const src = useMemo(
     () =>
       buildChatUrl({
-        baseUrl, theme, primaryColor, logoUrl, background, font, scope, item, standalone, title, greeting, placeholder, suggestions, conversation,
+        baseUrl, theme: urlTheme, primaryColor, logoUrl, background, font, scope, item, standalone, title, greeting, placeholder, suggestions, conversation,
         downloads: downloadsKey === undefined ? undefined : downloadsKey === 'none' ? false : (downloadsKey.split(',') as ChatDownload[]),
       }),
     // `suggestions` by its contents (suggestionsKey), not its identity.
-    [baseUrl, theme, primaryColor, logoUrl, background, font, scope, item, standalone, title, greeting, placeholder, suggestionsKey, conversation, downloadsKey],
+    [baseUrl, urlTheme, primaryColor, logoUrl, background, font, scope, item, standalone, title, greeting, placeholder, suggestionsKey, conversation, downloadsKey],
   )
+
+  // 0.9.0: the chat's look as its page last said it, so the loading and error states match it.
+  const [frameLook, setFrameLook] = useState<FrameLook | null>(null)
+  useEffect(() => setFrameLook(recallFrameLook(embedOrigin)), [embedOrigin])
 
   const onMessage = (msg: EmbedOutMessage) => {
     const cb = callbacks.current
     switch (msg.type) {
-      case 'ds:ready':
+      case 'ds:ready': {
+        const look = frameLookOf(msg.look)
+        if (look) {
+          setFrameLook(look)
+          rememberFrameLook(embedOrigin, look)
+        }
         if (msg.contentType === 'chat') cb.onReady?.({ items: msg.items ?? [] })
         break
+      }
       case 'ds:chat-answer': {
         // What it showed, only its well-formed entries; the fields only when something is left.
         const charts = boundedChatCharts(msg.charts)
@@ -725,24 +836,44 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
   const viewsRef = useRef(views)
   viewsRef.current = views
 
+  const unseen = useRef(false)
   const bridge = useFrameBridge({
     embedOrigin,
     src,
     getToken,
     loadTimeoutMs,
+    untilReady: true,
     lastWins: LAST_WINS,
     resend: CHAT_RESEND,
     name: 'DataSquaresChat',
     onMessage,
-    onError: props.onError ? (error) => callbacks.current.onError?.(error) : undefined,
+    // A prepared chat nobody has seen yet keeps its errors: its first showing tries again once, and only that one says.
+    onError: props.onError ? (error) => !unseen.current && callbacks.current.onError?.(error) : undefined,
     onStatusChange: (next) => callbacks.current.onStatusChange?.(next),
   })
   const { iframeRef, reloadKey, status, lastError, post, onFrameLoad, reload } = bridge
 
+  // A preparation that failed while closed (a token server's error, a refusal, a throttled background tab's timer)
+  // is tried again once, by itself, when the chat first shows, before any error is shown.
+  const preparedUnseen = useRef(false)
+  if (mounted && !shown && !shownEver.current) preparedUnseen.current = true
+  unseen.current = preparedUnseen.current && !shownEver.current
+  const firstShow = useRef(true)
+  useEffect(() => {
+    if (!shown || !firstShow.current) return
+    firstShow.current = false
+    if (preparedUnseen.current && status === 'error') reload()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- on the first showing only
+  }, [shown])
+
   // The chat draws the controls of the place it is shown in, its layout and the views allowed (a new page in the frame
   // hears it again).
   // 0.8: a Close in every view, whoever draws the launcher (the chat's own Close folds or closes it).
-  const setModeKey = JSON.stringify(setModeCommand(mode, layout, before, views, { closable: true, escapeCloses }))
+  // 0.9.0: what is shown (on a phone, full screen alone) is what the chat is told and the box says.
+  const narrow = useNarrow()
+  const onScreen = shownView(mode, layout, views, narrow)
+  const modeCommand = setModeCommand(onScreen.mode, onScreen.layout, before, onScreen.views, { closable: true, escapeCloses })
+  const setModeKey = JSON.stringify(onScreen.phone ? phoneModeCommand(modeCommand) : modeCommand)
   useEffect(() => {
     post(JSON.parse(setModeKey) as EmbedInMessage)
   }, [post, setModeKey, src, reloadKey])
@@ -775,13 +906,26 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
     }
   }, [post, texts, src, reloadKey])
 
+  // 0.9.0: a reload (Try again, a new identity) with the keyboard in the chat puts it on the new frame.
+  const refocus = useRef(false)
+  const reloadHere = useCallback(() => {
+    const active = typeof document !== 'undefined' ? document.activeElement : null
+    refocus.current = !!active && !!boxRef.current?.contains(active)
+    reload()
+  }, [reload])
+  useEffect(() => {
+    if (!refocus.current) return
+    refocus.current = false
+    iframeRef.current?.focus()
+  }, [reloadKey, iframeRef])
+
   // `identity`: another person, or another sign-in: the chat starts from nothing, with a new token.
   const identityRef = useRef(props.identity)
   useEffect(() => {
     if (identityRef.current === props.identity) return
     identityRef.current = props.identity
-    reload()
-  }, [props.identity, reload])
+    reloadHere()
+  }, [props.identity, reloadHere])
 
   // Esc with the keyboard on your page: in full screen it closes the chat (the view it was opened in, your launcher) or
   // goes back; in a panel or the dock it closes it when Esc is the chat's (the keyboard in the chat, or nowhere).
@@ -801,11 +945,7 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
   // Full screen: the page behind does not scroll.
   useEffect(() => {
     if (mode !== 'fullscreen' || !shown) return
-    const overflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => {
-      document.body.style.overflow = overflow
-    }
+    return lockPageScroll()
   }, [mode, shown])
 
   // Focus follows a panel or a dock: into the chat when it opens; back to the launcher when it folds, or (with your own
@@ -836,6 +976,12 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
     }
     wasOpen.current = open
   }, [canClose, open, iframeRef])
+
+  // 0.9.0: full screen is a modal dialog: the page beside it is inert while it shows (Tab stays in the chat).
+  useEffect(() => {
+    if (onScreen.mode !== 'fullscreen' || !shown || !boxRef.current) return
+    return inertBeside(boxRef.current)
+  }, [onScreen.mode, shown])
 
   // A dock sits under your top bar: its height, or its bottom edge followed as the page moves.
   const { dockTop } = props
@@ -870,23 +1016,25 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
       },
       setOpen: (next) => changeOpen(next),
       reload,
+      prepare: () => {
+        if (!shownEver.current) prepareNow()
+      },
     }),
-    [post, reload, changeOpen, warned, warnContext],
+    [post, reload, changeOpen, warned, warnContext, prepareNow],
   )
 
   const panelId = useId()
-  const narrow = useNarrow()
   const viewport = useViewportWidth()
   const dockSide = props.dockSide === 'left' || props.dockSide === 'right' ? props.dockSide : position === 'bottom-left' ? 'left' : 'right'
-  const side = mode === 'docked' ? dockSide : position === 'bottom-left' ? 'left' : 'right'
+  const side = onScreen.mode === 'docked' ? dockSide : position === 'bottom-left' ? 'left' : 'right'
   const shadow = '0 12px 40px rgba(0, 0, 0, 0.18), 0 2px 8px rgba(0, 0, 0, 0.08)'
   const sideWidthPx = typeof props.dockWidth === 'number' && props.dockWidth > 0 ? props.dockWidth : DEFAULT_DOCK_WIDTH
   // 0.8: the docked split is wider (about twice the side panel), never the whole window.
-  const dockWidthPx = layout === 'split' && mode === 'docked' ? splitWidthOf(props.splitWidth, sideWidthPx, viewport) : sideWidthPx
+  const dockWidthPx = onScreen.layout === 'split' && onScreen.mode === 'docked' ? splitWidthOf(props.splitWidth, sideWidthPx, viewport) : sideWidthPx
   let box: CSSProperties
   if (mode === 'inline') box = { position: 'relative', width: '100%', height }
-  else if (mode === 'fullscreen') box = { position: 'fixed', inset: 0, zIndex }
-  else if (mode === 'docked') box = dockStyle(dockSide, dockWidthPx, dockTopPx, narrow, zIndex) as CSSProperties
+  else if (onScreen.mode === 'fullscreen') box = { position: 'fixed', inset: 0, zIndex }
+  else if (onScreen.mode === 'docked') box = dockStyle(dockSide, dockWidthPx, dockTopPx, narrow, zIndex) as CSSProperties
   else if (narrow) box = { position: 'fixed', left: 0, right: 0, bottom: 0, height: '85vh', zIndex, borderRadius: '16px 16px 0 0', boxShadow: shadow, overflow: 'hidden' }
   else {
     box = {
@@ -909,7 +1057,7 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
   if (!shown) box = { ...box, display: 'none' }
 
   // The dock's place on the page, for a layout of yours (`onDockChange`), and the room made for it (`dockPush`).
-  const docked = mode === 'docked' && open
+  const docked = onScreen.mode === 'docked' && open
   const dockKey = docked ? `${dockSide}:${dockedWidth(dockWidthPx, narrow)}:${dockTopPx}` : ''
   const toldDock = useRef('')
   useEffect(() => {
@@ -948,18 +1096,62 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
     return () => query.removeEventListener?.('change', onChange)
   }, [theme])
 
+  // 0.8 theme="host": the host page's look, read after the first paint and followed as it changes.
+  const [hostLook, setHostLook] = useState<{ dark: boolean; tokens: ChatThemeTokens } | null>(null)
+  const { hostPrimaryVariable, hostThemeRoot } = props
+  useEffect(() => {
+    if (theme !== 'host') {
+      setHostLook(null)
+      return
+    }
+    const start = hostThemeStart(document, hostThemeRoot, boxRef.current?.parentElement)
+    const read = () => setHostLook((was) => {
+      const next = readHostTheme(document, hostPrimaryVariable, start)
+      return was && JSON.stringify(was) === JSON.stringify(next) ? was : next
+    })
+    read()
+    return watchHostTheme(document, read, start)
+  }, [theme, hostPrimaryVariable, hostThemeRoot])
+  const themeDark = theme === 'dark' || (theme === 'auto' && systemDark) || (theme === 'host' && (hostLook?.dark ?? hostDarkAtStart.current === true))
+  const themeKey = JSON.stringify(props.themeTokens ?? null)
+  const tokens = useMemo(() => {
+    const problems: string[] = []
+    const own = tokensFor(props.themeTokens, themeDark, problems)
+    if (DEV) for (const p of problems) warnOnce(warned, `theme:${p}`, `themeTokens: ${p}; left out.`, 'DataSquaresChat')
+    const merged = hostLook ? mergeTokens(hostLook.tokens, own) : own
+    const low = DEV ? contrastProblem(merged) : null
+    if (low) warnOnce(warned, `contrast:${low}`, low, 'DataSquaresChat')
+    return merged
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the prop by its contents (themeKey)
+  }, [themeKey, themeDark, hostLook, warned])
+  const tokensKey = JSON.stringify(tokens)
+  const themeSent = useRef(false)
+  useEffect(() => {
+    if (Object.keys(tokens).length === 0 && !themeSent.current && theme !== 'host') return
+    post(setThemeCommand(tokens, themeDark))
+    themeSent.current = true
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the tokens by their contents (tokensKey)
+  }, [post, tokensKey, themeDark, src, reloadKey])
+
   // The launcher's label on its colour: white or black, whichever reads better (read in the browser: any CSS colour).
   const [launcherInk, setLauncherInk] = useState<'#ffffff' | '#000000'>('#ffffff')
   useEffect(() => setLauncherInk(inkOn(cssColour(primaryColor, '#111827'))), [primaryColor])
 
   // The loading and error states: yours when given (null: none), else the chat's own.
-  const dark = theme === 'dark' || (theme === 'auto' && systemDark)
-  const accent = cssColour(primaryColor, '#111827')
+  // With no theme of yours, the chat's own look: its page's last word, else light.
+  const own = theme === undefined ? frameLook : null
+  const dark = own ? own.dark : themeDark
+  // Try again's colour: yours, else the chat's; with none, near-black on light and near-white on dark (it was
+  // near-black on dark too, and could not be seen), its label in whichever of black or white reads on it.
+  const accent = cssColour(tokens.primary ?? primaryColor ?? own?.primary, dark ? '#f4f4f5' : '#111827')
+  const [stateInk, setStateInk] = useState<'#ffffff' | '#000000'>('#ffffff')
+  useEffect(() => setStateInk(inkOn(accent)), [accent])
+  const stateColours = { background: tokens.background ?? own?.background, text: tokens.text ?? own?.text, muted: tokens.mutedText ?? own?.mutedText }
   let overlay: ReactNode = null
   if (status === 'loading') {
-    overlay = loadingFallback !== undefined ? loadingFallback : <ChatState kind="loading" texts={texts} dark={dark} accent={accent} accentInk={launcherInk} onClose={mode !== 'inline' ? closeChat : undefined} />
+    overlay = loadingFallback !== undefined ? loadingFallback : <ChatState kind="loading" texts={texts} dark={dark} accent={accent} accentInk={stateInk} onClose={mode !== 'inline' ? closeChat : undefined} colours={stateColours} />
   } else if (status === 'error' && lastError) {
-    if (errorFallback !== undefined) overlay = typeof errorFallback === 'function' ? errorFallback(lastError, reload) : errorFallback
+    if (errorFallback !== undefined) overlay = typeof errorFallback === 'function' ? errorFallback(lastError, reloadHere) : errorFallback
     else {
       overlay = (
         <ChatState
@@ -968,8 +1160,9 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
           texts={texts}
           dark={dark}
           accent={accent}
-          accentInk={launcherInk}
-          onRetry={reload}
+          accentInk={stateInk}
+          onRetry={reloadHere}
+          colours={stateColours}
           onClose={mode !== 'inline' ? closeChat : undefined}
         />
       )
@@ -1017,14 +1210,14 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
         id={panelId}
         className={className}
         style={{ ...box, ...style, ...(shown ? {} : { display: 'none' }) }}
-        data-ds-chat-mode={mode}
-        data-ds-chat-layout={layout}
+        data-ds-chat-mode={onScreen.mode}
+        data-ds-chat-layout={onScreen.layout}
         data-ds-embed-status={status}
         aria-busy={status === 'loading'}
-        {...(mode === 'docked'
+        {...(onScreen.mode === 'docked'
           ? { role: 'complementary', 'aria-label': frameTitle }
           : mode !== 'inline'
-            ? { role: 'dialog', 'aria-modal': mode === 'fullscreen', 'aria-label': frameTitle }
+            ? { role: 'dialog', 'aria-modal': onScreen.mode === 'fullscreen', 'aria-label': frameTitle }
             : {})}
       >
         {/* On the render that first shows it, so focus can go into it when a panel or a dock opens. */}
@@ -1033,6 +1226,8 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
             key={reloadKey}
             ref={iframeRef}
             src={src}
+            // 0.9.0: a name of its own, which lasts across the page's reloads: what the page keeps is this chat's.
+            name={`ds-chat-${panelId.replace(/[^a-zA-Z0-9]/g, '')}`}
             title={frameTitle}
             onLoad={onFrameLoad}
             style={{ width: '100%', height: '100%', border: 0, display: 'block', colorScheme: 'normal' }}

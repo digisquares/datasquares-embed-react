@@ -6,7 +6,7 @@
  * the same frame (`onItemChange`). Also the look props, the guard for the new messages, menu tokens on the server, and
  * the /testing stand-in speaking as a menu.
  */
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { createRef } from 'react'
 import { render, cleanup, screen, fireEvent } from '@testing-library/react'
 import { DataSquaresEmbed, type DataSquaresEmbedHandle } from '../src/DataSquaresEmbed.js'
@@ -146,6 +146,9 @@ describe('your own menu, with useDataSquaresEmbed()', () => {
 })
 
 describe('menu tokens on your server', () => {
+  // The signer runs on a server, where there is no document (it refuses in a page).
+  beforeEach(() => vi.stubGlobal('document', undefined))
+  afterEach(() => vi.unstubAllGlobals())
   const KEY = { clientId: 'dsapp_0123456789abcdef01234567', keyId: '5d0c1a52-2a4c-4e0b-9f53-6f4c3b9a1e01', secret: 'dssk_' + 'k'.repeat(43) }
   const decode = (part: string) =>
     JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(part.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))))

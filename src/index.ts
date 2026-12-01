@@ -5,6 +5,8 @@ export type { UseDataSquaresEmbed, DataSquaresEmbedBinding } from './use-embed.j
 export { DataSquaresChat } from './DataSquaresChat.js'
 export type { DataSquaresChatProps, DataSquaresChatHandle, ChatAnswer, ChatFeedback, ChatSaved, ChatFollowUp, ChatLimit, ChatReadyInfo, ChatDockTop, ChatTexts } from './DataSquaresChat.js'
 export { DEFAULT_TEXTS } from './chat-host.js'
+export { isCssColour } from './chat-theme.js'
+export type { ChatThemeTokens, ChatThemeSetting, ChatRadius, ChatShadow } from './chat-theme.js'
 export { useDataSquaresChat } from './use-chat.js'
 export type { UseDataSquaresChat, UseDataSquaresChatOptions, DataSquaresChatBinding } from './use-chat.js'
 // The URL builders live outside the client component, so a server component or route can call them.

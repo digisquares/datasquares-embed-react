@@ -1,5 +1,5 @@
 /**
- * Server-side signer for the two-key design (DataSquares AI plan chapter 12).
+ * Server-side signer for the two-key design.
  *
  * ⚠ SERVER ONLY. Import it from `@digisquares/datasquares-react/server` in
  * your backend, never in a browser bundle: it takes your embed app's secret.
@@ -161,8 +161,17 @@ function nonce(): string {
   return base64url(bytes)
 }
 
+/** What the signer says when it finds itself in a browser. */
+export const SERVER_ONLY = 'runs on your server only: never put your embed key in a browser bundle'
+
+/** The signer refuses to run in a page: a key in a browser bundle is a key anyone can read. */
+function serverOnly(name: string): void {
+  if (typeof document !== 'undefined') throw new Error(`${name} ${SERVER_ONLY}.`)
+}
+
 /** Sign one person's short-lived embed token with your embed app's key. */
 export async function signEmbedToken(input: SignEmbedTokenInput): Promise<string> {
+  serverOnly('signEmbedToken')
   checkInput(input)
   const ttl = input.ttlSeconds ?? 300
   if (!Number.isInteger(ttl) || ttl < 1 || ttl > MAX_TTL_SECONDS) {
@@ -266,6 +275,7 @@ const TOKEN_HEADERS: Record<string, string> = {
  *   })
  */
 export function createEmbedTokenHandler(opts: EmbedTokenRouteOptions<Request>): (request: Request) => Promise<Response> {
+  serverOnly('createEmbedTokenHandler')
   return async (request) => {
     const { status, body } = await answerTokenRequest(opts, request)
     return new Response(body, { status, headers: TOKEN_HEADERS })
@@ -290,6 +300,7 @@ export interface NodeResponseLike {
 export function createEmbedTokenMiddleware<Req = unknown>(
   opts: EmbedTokenRouteOptions<Req>,
 ): (request: Req, response: NodeResponseLike) => Promise<void> {
+  serverOnly('createEmbedTokenMiddleware')
   return async (request, response) => {
     const { status, body } = await answerTokenRequest(opts, request)
     response.statusCode = status

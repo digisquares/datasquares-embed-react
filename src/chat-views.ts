@@ -312,6 +312,55 @@ export function rgbOf(colour: string): [number, number, number] | null {
   return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null
 }
 
+/**
+ * A CSS colour as sRGB bytes and its alpha (0 to 1): the browser's own reading, painted on a clear 1 × 1 canvas, else
+ * a computed style that says rgb() or rgba(). Null where it cannot be read.
+ */
+export function rgbaOf(colour: string): [number, number, number, number] | null {
+  const v = colour.trim()
+  if (/^transparent$/i.test(v)) return [0, 0, 0, 0]
+  const said = /^rgba?\(\s*(\d+(?:\.\d+)?)[\s,]+(\d+(?:\.\d+)?)[\s,]+(\d+(?:\.\d+)?)\s*(?:[,/]\s*([\d.]+)(%?)\s*)?\)$/i.exec(v)
+  if (said) {
+    const a = said[4] === undefined ? 1 : Number(said[4]) / (said[5] ? 100 : 1)
+    return [Math.round(Number(said[1])), Math.round(Number(said[2])), Math.round(Number(said[3])), Math.max(0, Math.min(1, a))]
+  }
+  if (typeof document === 'undefined') return null
+  const painted = paintClear(v)
+  if (painted !== undefined) return painted
+  const rgb = rgbOf(v)
+  return rgb ? [...rgb, 1] : null
+}
+
+/** `rgbaOf` on a clear canvas (no white under it), so the alpha is read; undefined where there is no canvas. */
+function paintClear(colour: string): [number, number, number, number] | null | undefined {
+  let ctx: CanvasRenderingContext2D | null = null
+  try {
+    const canvas = document.createElement('canvas')
+    canvas.width = 1
+    canvas.height = 1
+    ctx = canvas.getContext('2d', { willReadFrequently: true })
+  } catch {
+    return undefined
+  }
+  if (!ctx) return undefined
+  ctx.fillStyle = '#000000'
+  ctx.fillStyle = colour
+  const first = ctx.fillStyle
+  ctx.fillStyle = '#ffffff'
+  ctx.fillStyle = colour
+  if (first !== ctx.fillStyle) return null
+  ctx.clearRect(0, 0, 1, 1)
+  ctx.fillRect(0, 0, 1, 1)
+  const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data
+  return [r!, g!, b!, a! / 255]
+}
+
+/** A colour with alpha laid over an opaque one: what the eye sees. */
+export function over([r, g, b, a]: [number, number, number, number], [ur, ug, ub]: readonly number[]): [number, number, number] {
+  const mix = (c: number, u: number) => Math.round(c * a + u! * (1 - a))
+  return [mix(r, ur!), mix(g, ug!), mix(b, ub!)]
+}
+
 /** The colour painted on a 1 × 1 canvas over white; null for what is not a colour; undefined where there is no canvas. */
 function paint(colour: string): [number, number, number] | null | undefined {
   let ctx: CanvasRenderingContext2D | null = null
@@ -364,4 +413,28 @@ export function dockStyle(side: 'left' | 'right', width: number, top: number, na
     [edge]: narrow ? '0' : '1px solid rgba(0, 0, 0, 0.08)',
     overflow: 'hidden',
   }
+}
+
+/**
+ * 0.9.0: on a phone (640 px or narrower) a side panel, a split and full screen would all fill the screen, so
+ * the chat offers one view: full screen, the conversation alone, with no switch and no way "back" to another view
+ * (Close closes). The page's own choice of view is kept for when the window widens. Where full screen is not among
+ * the views allowed, the dock stays (the whole width), and a split shows the conversation alone. What is shown is
+ * what `data-ds-chat-mode` and `data-ds-chat-layout` say.
+ */
+export function shownView(
+  mode: ChatMode,
+  layout: ChatLayout,
+  views: readonly ChatView[] | undefined,
+  narrow: boolean,
+): { mode: ChatMode; layout: ChatLayout; views: readonly ChatView[] | undefined; phone: boolean } {
+  if (!narrow || mode === 'inline' || mode === 'panel') return { mode, layout, views, phone: false }
+  if (fullScreenAllowed(views)) return { mode: 'fullscreen', layout: 'conversation', views: ['fullscreen'], phone: true }
+  return { mode, layout: 'conversation', views, phone: false }
+}
+
+/** The `ds:set-mode` for a phone's one view: full screen with no way back to another view. */
+export function phoneModeCommand(command: SetModeCommand): SetModeCommand {
+  const { exitTo: _exitTo, exitPlace: _exitPlace, ...rest } = command as SetModeCommand & { exitTo?: unknown; exitPlace?: unknown }
+  return rest as SetModeCommand
 }

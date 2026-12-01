@@ -171,7 +171,7 @@ describe('<datasquares-chat>: nothing named, every opening starts narrow', () =>
   })
 })
 
-describe('<datasquares-chat> downloads (row 245)', () => {
+describe('<datasquares-chat> downloads', () => {
   it('downloads="false" offers none; a list narrows; not set, the app decides', () => {
     const none = chat({ mode: 'inline', downloads: 'false' })
     expect(new URL(frameOf(none)!.src).searchParams.get('downloads')).toBe('none')
@@ -185,7 +185,7 @@ describe('<datasquares-chat> downloads (row 245)', () => {
   })
 })
 
-describe('<datasquares-chat>: review 1 (0.7.0)', () => {
+describe('<datasquares-chat>: 0.7.0, more cases', () => {
   it('upgraded after its markup was parsed and open from the start, it keeps the mode it names (full screen, the dock)', () => {
     // The README's setup: the markup is parsed first, the element defined after (the browser upgrades it then).
     for (const [mode, expected] of [['fullscreen', 'fullscreen'], ['docked', 'docked']] as const) {
@@ -280,19 +280,22 @@ describe('<datasquares-chat> 0.8: Close in full screen with our launcher', () =>
     expect(el.mode).toBe('docked')
     expect(el.open).toBe(false)
     expect(heard.filter((h) => h.startsWith('ds-dock-change'))).toEqual([])
-    expect(heard).toContain('ds-view-change {"view":"side"}')
+    // 0.9.0: the place it goes back to is nobody's pick: no view change is reported.
+    expect(heard.filter((h) => h.startsWith('ds-view-change'))).toEqual([])
     expect(widths.filter(Boolean)).toEqual([])
     expect(boxOf(el).style.display).toBe('none')
   })
 
-  it('a page that cancels the way back keeps the chat in full screen, shown', () => {
+  it('0.9.0: the way back is not a view change the page could cancel: Close closes', () => {
     const el = chat({ view: 'fullscreen', views: 'side split fullscreen' })
     const sim = simulateChat(frameOf(el)!)
     sim.ready()
-    el.addEventListener('ds-view-change', (e) => e.preventDefault())
+    const cancel = vi.fn((e: Event) => e.preventDefault())
+    el.addEventListener('ds-view-change', cancel)
     sim.requestMode('minimized')
-    expect(el.mode).toBe('fullscreen')
-    expect(boxOf(el).style.display).not.toBe('none')
+    expect(cancel).not.toHaveBeenCalled()
+    expect(el.open).toBe(false)
+    expect(boxOf(el).style.display).toBe('none')
   })
 })
 

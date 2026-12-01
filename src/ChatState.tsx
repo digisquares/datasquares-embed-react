@@ -30,6 +30,8 @@ export interface ChatStateProps {
   accentInk: string
   onRetry?: () => void
   onClose?: () => void
+  /** 0.8: the theme tokens' colours (the frame's background, its text and muted text), so the states match the chat. */
+  colours?: { background?: string; text?: string; muted?: string }
 }
 
 /** 0.8: Close, always in the state's top right corner (44 px), loading or not, where the heading's Close is (STATE_CLOSE). */
@@ -51,10 +53,10 @@ function CornerClose({ label, color, onClose }: { label: string; color: string; 
   )
 }
 
-export function ChatState({ kind, text, texts, dark, accent, accentInk, onRetry, onClose }: ChatStateProps) {
+export function ChatState({ kind, text, texts, dark, accent, accentInk, onRetry, onClose, colours = {} }: ChatStateProps) {
   const reduced = useReducedMotion()
-  const fg = dark ? '#f4f4f5' : '#18181b'
-  const muted = dark ? '#a1a1aa' : '#52525b'
+  const fg = colours.text ?? (dark ? '#f4f4f5' : '#18181b')
+  const muted = colours.muted ?? (dark ? '#a1a1aa' : '#52525b')
   const box = {
     position: 'absolute' as const,
     inset: 0,
@@ -64,7 +66,7 @@ export function ChatState({ kind, text, texts, dark, accent, accentInk, onRetry,
     justifyContent: 'center',
     gap: 16,
     padding: 24,
-    background: dark ? '#18181b' : '#ffffff',
+    background: colours.background ?? (dark ? '#18181b' : '#ffffff'),
     color: fg,
     font: FONT,
     textAlign: 'center' as const,
@@ -97,7 +99,7 @@ export function ChatState({ kind, text, texts, dark, accent, accentInk, onRetry,
       <p style={{ margin: 0, maxWidth: 360 }}>{text}</p>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
         {onRetry && (
-          <button type="button" onClick={onRetry} style={{ ...button, border: 0, background: accent, color: accentInk }}>
+          <button type="button" onClick={onRetry} style={{ ...button, border: dark ? '1px solid rgba(255, 255, 255, 0.35)' : 0, background: accent, color: accentInk }}>
             {texts.tryAgain ?? DEFAULT_TEXTS.tryAgain}
           </button>
         )}

@@ -43,7 +43,8 @@ import {
 } from './protocol.js'
 import { buildChatUrl, buildEmbedUrl, buildSessionEmbedUrl, chatDownloadsOf, chatDownloadsProblem, type ChatDownload, embedOrigin, type EmbedFont, type EmbedMenuLayout } from './urls.js'
 import { DEFAULT_LOAD_TIMEOUT_MS, FrameChannel, TokenShapeError, type EmbedError, type EmbedStatus } from './frame-channel.js'
-import { DEFAULT_TEXTS, STATE_CLOSE, boundedTexts, errorText, keyboardIsOurs, setTextsCommand, textsOf, type ChatTexts } from './chat-host.js'
+import { DEFAULT_TEXTS, STATE_CLOSE, boundedTexts, errorText, inertBeside, keyboardIsOurs, lockPageScroll, whenIdle, setTextsCommand, textsOf, type ChatTexts } from './chat-host.js'
+import { contrastProblem, frameLookOf, hostIsDark, hostThemeStart, mergeTokens, readHostTheme, recallFrameLook, rememberFrameLook, setThemeCommand, tokensFor, watchHostTheme, type ChatThemeSetting, type ChatThemeTokens, type FrameLook } from './chat-theme.js'
 import {
   DEFAULT_DOCK_WIDTH,
   setDockVariables,
@@ -59,6 +60,8 @@ import {
   requestedPlace,
   selectorFinder,
   setModeCommand,
+  phoneModeCommand,
+  shownView,
   startedFullScreenBack,
   watchDockTop,
   type ChatPlaceBefore,
@@ -68,6 +71,9 @@ export type { ChatChart, ChatColumnFormat, ChatContext, ChatCreditsLow, ChatDate
 export type { EmbedError, EmbedStatus } from './frame-channel.js'
 export type { ChatDock } from './chat-views.js'
 export type { ChatTexts } from './chat-host.js'
+
+/** 0.9.0: a prepared chat nobody opened is let go after this, before its session (an hour) needs renewing. */
+const PREPARED_LIFE_MS = 50 * 60_000
 
 /** A base to extend where custom elements exist; a stand-in class elsewhere, so importing on a server never throws. */
 const ElementBase: typeof HTMLElement = typeof HTMLElement === 'undefined' ? (class {} as unknown as typeof HTMLElement) : HTMLElement
@@ -120,6 +126,10 @@ abstract class FrameElement extends ElementBase {
    */
   declare getToken?: () => Promise<string>
   protected channel: FrameChannel | null = null
+  /** Whether its errors are kept for now (the chat: prepared, and not yet seen). */
+  protected holdsErrors(): boolean {
+    return false
+  }
   /** The origin the channel is pinned to: a new `base-url` origin makes a new channel and frame. */
   private channelOrigin: string | null = null
   /** Commands sent before there is a channel (the frame not made yet, or the element not connected): sent once it is. */
@@ -141,6 +151,12 @@ abstract class FrameElement extends ElementBase {
   get error(): EmbedError | null {
     return this.channel?.lastError ?? null
   }
+
+  /** 0.9.0: the load timer runs until the frame's ds:ready (the chat); an embed's until its first word. */
+  protected get untilReady(): boolean {
+    return false
+  }
+  protected readonly frameName: string = ''
 
   protected get baseUrl(): string {
     return this.getAttribute('base-url') ?? ''
@@ -197,11 +213,15 @@ abstract class FrameElement extends ElementBase {
           return source()
         },
         loadTimeoutMs: intOf(this.getAttribute('load-timeout'), DEFAULT_LOAD_TIMEOUT_MS),
+        untilReady: this.untilReady,
         lastWins: this.lastWins,
         resend: this.resend,
         name: this.elementName,
         onMessage,
-        onError: (error) => this.emit('ds-error', error),
+        // A prepared chat nobody has seen yet keeps its errors: its first showing tries again once, and only that one says.
+        onError: (error) => {
+          if (!this.holdsErrors()) this.emit('ds-error', error)
+        },
         onStatusChange: (status) => {
           this.emit('ds-status-change', { status })
           this.statusChanged()
@@ -218,6 +238,7 @@ abstract class FrameElement extends ElementBase {
       iframe.allow = 'clipboard-write'
       iframe.referrerPolicy = 'strict-origin-when-cross-origin'
       iframe.setAttribute('part', 'frame')
+      if (this.untilReady) iframe.name = this.frameName
       iframe.style.cssText = 'width:100%;height:100%;border:0;display:block;color-scheme:normal'
       iframe.addEventListener('load', () => this.channel?.frameLoaded())
       this.iframe = iframe
@@ -325,6 +346,11 @@ const placeOf = (m: string | null): ChatPlaceBefore['mode'] => (m === 'inline' |
  * `ds-status-change`.
  */
 export class DataSquaresChatElement extends FrameElement {
+  protected override get untilReady(): boolean {
+    return true
+  }
+  /** 0.9.0: the chat frame's name, its own across the page's reloads: what the page keeps is this chat's. */
+  protected readonly frameName = `ds-chat-${Math.random().toString(36).slice(2, 10)}`
   static observedAttributes = [
     ...CHAT_URL_ATTRIBUTES,
     'mode',
@@ -341,6 +367,9 @@ export class DataSquaresChatElement extends FrameElement {
     'open-view',
     'close-on-escape',
     'texts',
+    'theme-tokens',
+    'host-primary-variable',
+    'host-theme-root',
     'identity',
     'position',
     'panel-width',
@@ -371,7 +400,7 @@ export class DataSquaresChatElement extends FrameElement {
   private dockSent = ''
   /** While a switch sets several attributes: one layout at its end. */
   private applying = false
-  private savedOverflow: string | null = null
+  private scrollBack: (() => void) | null = null
   private narrow: MediaQueryList | null = null
   private ctx: ChatContext | null | undefined = undefined
   private unfollow: (() => void) | null = null
@@ -381,6 +410,93 @@ export class DataSquaresChatElement extends FrameElement {
   private openedView: ChatView | null = null
   private ownTexts: ChatTexts | null = null
   private sentTexts = ''
+  private sentTheme = ''
+  /** 0.8 theme="host": the host page's look, followed while the element is on the page. */
+  private hostLook: { dark: boolean; tokens: ChatThemeTokens } | null = null
+  private hostWatch: (() => void) | null = null
+  private hostDarkAtStart: boolean | null = null
+  private ownTokens: ChatThemeSetting | null = null
+  /** 0.9.0: the chat's look as its page last said it (undefined: not read from storage yet). */
+  private frameLook: FrameLook | null | undefined = undefined
+
+  /** With no `theme` attribute, the chat's own look for the loading and error states. */
+  private ownLook(): FrameLook | null {
+    if (this.getAttribute('theme') !== null) return null
+    if (this.frameLook === undefined) {
+      try {
+        this.frameLook = recallFrameLook(embedOrigin(this.baseUrl))
+      } catch {
+        this.frameLook = null
+      }
+    }
+    return this.frameLook
+  }
+
+  /** 0.8: the chat's theme tokens (one set, or `{ light, dark }`); the `theme-tokens` attribute takes them as JSON. */
+  get themeTokens(): ChatThemeSetting | null {
+    if (this.ownTokens) return this.ownTokens
+    const raw = this.getAttribute('theme-tokens')
+    if (!raw) return null
+    try {
+      return JSON.parse(raw) as ChatThemeSetting
+    } catch {
+      console.warn('[datasquares-chat] theme-tokens must be JSON; left out.')
+      return null
+    }
+  }
+  set themeTokens(next: ChatThemeSetting | null) {
+    this.ownTokens = next
+    this.draw()
+  }
+
+  /** Whether the chat shows dark now: its theme, the system's (auto), or the host page's (host). */
+  private themeDark(): boolean {
+    const theme = this.getAttribute('theme')
+    if (theme === 'dark') return true
+    if (theme === 'auto') return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches
+    if (theme === 'host') return this.hostLook?.dark ?? hostIsDark(this.ownerDocument, hostThemeStart(this.ownerDocument, this.getAttribute('host-theme-root'), this.parentElement))
+    return false
+  }
+
+  /** The tokens the chat is told: the host page's (theme="host") under the page's own set for the theme shown. */
+  private themeTokensNow(): ChatThemeTokens {
+    const problems: string[] = []
+    const own = tokensFor(this.themeTokens, this.themeDark(), problems)
+    for (const p of problems) this.warnTheme(`theme-tokens: ${p}; left out.`)
+    const merged = this.hostLook ? mergeTokens(this.hostLook.tokens, own) : own
+    const low = contrastProblem(merged)
+    if (low) this.warnTheme(low.replace('themeTokens', 'theme-tokens'))
+    return merged
+  }
+  private warnedTheme = new Set<string>()
+  private warnTheme(text: string): void {
+    if (this.warnedTheme.has(text)) return
+    this.warnedTheme.add(text)
+    console.warn(`[datasquares-chat] ${text}`)
+  }
+
+  /** theme="host": follow the host page's look (started and stopped with the attribute and the element's place). */
+  private followHost(): void {
+    const on = this.isConnected && this.getAttribute('theme') === 'host'
+    if (!on) {
+      this.hostWatch?.()
+      this.hostWatch = null
+      this.hostLook = null
+      return
+    }
+    if (this.hostWatch) return
+    // Where the page keeps its look: the root it names (host-theme-root, a selector), else where the chat is placed.
+    const start = hostThemeStart(this.ownerDocument, this.getAttribute('host-theme-root'), this.parentElement)
+    const look = () => readHostTheme(this.ownerDocument, this.getAttribute('host-primary-variable') ?? undefined, start)
+    const read = () => {
+      const next = look()
+      if (JSON.stringify(next) === JSON.stringify(this.hostLook)) return
+      this.hostLook = next
+      this.draw()
+    }
+    this.hostLook = look()
+    this.hostWatch = watchHostTheme(this.ownerDocument, read, start)
+  }
   /** The chat holds limit lines of the page's. */
   private textsLines = false
   private stateBox: HTMLDivElement | null = null
@@ -508,6 +624,7 @@ export class DataSquaresChatElement extends FrameElement {
     }
     window.addEventListener('keydown', this.onKey)
     window.addEventListener('resize', this.onResize)
+    this.followHost()
     this.ownerDocument.addEventListener('focusin', this.onFocusIn)
     const active = this.ownerDocument.activeElement
     if (active instanceof HTMLElement && active !== this && active !== this.ownerDocument.body) this.lastOutside = active
@@ -535,6 +652,8 @@ export class DataSquaresChatElement extends FrameElement {
     this.narrow?.removeEventListener?.('change', this.onNarrow)
     window.removeEventListener('keydown', this.onKey)
     window.removeEventListener('resize', this.onResize)
+    this.hostWatch?.()
+    this.hostWatch = null
     this.unfollow?.()
     this.unfollow = null
     this.dockWatch?.stop()
@@ -543,6 +662,11 @@ export class DataSquaresChatElement extends FrameElement {
     this.tellDock(null)
     this.ownerDocument.removeEventListener('focusin', this.onFocusIn)
     this.lockScroll(false)
+    this.inertPage(false)
+    this.cancelPrepare?.()
+    this.cancelPrepare = null
+    clearTimeout(this.letGo)
+    this.letGo = undefined
     this.started = false
     super.disconnectedCallback()
     this.box?.replaceChildren()
@@ -571,6 +695,11 @@ export class DataSquaresChatElement extends FrameElement {
     }
     if ((name === 'mode' || name === 'layout') && this.hasAttribute('view')) this.syncView()
     if (name === 'follows') this.follow()
+    if (name === 'theme' || name === 'host-primary-variable' || name === 'host-theme-root') {
+      this.hostWatch?.()
+      this.hostWatch = null
+      this.followHost()
+    }
     if (name === 'identity') {
       // Another person, or another sign-in: the chat starts from nothing, with a new token.
       this.reload()
@@ -623,6 +752,71 @@ export class DataSquaresChatElement extends FrameElement {
   }
 
   // ── Inside ──
+
+  /**
+   * 0.9.0: load the chat ahead while closed. Off by default (it costs a token, a session and the chat's page in every
+   * tab that prepares). `prepare="intent"`: on the first pointer over, or focus of, `prepare-on` (a selector of your
+   * button); `prepare="idle"` (or `prepare`): once the page is idle; `prepare()` when your page decides. Never while
+   * the tab is hidden; a prepared chat never opened is let go before its session needs renewing.
+   */
+  private prepared = false
+  protected override holdsErrors(): boolean {
+    return this.preparedUnseen && !this.shownEver
+  }
+  private shownEver = false
+  private preparedUnseen = false
+  private cancelPrepare: (() => void) | null = null
+  private letGo: ReturnType<typeof setTimeout> | undefined
+  /** A prepared chat was let go: idle preparing does not come back in this page view (intent and opening still do). */
+  private wasLetGo = false
+  private prepareMode(): 'idle' | 'intent' | null {
+    const a = this.getAttribute('prepare')
+    return a === 'intent' ? 'intent' : a === 'idle' || a === 'true' || a === '' ? 'idle' : null
+  }
+
+  /** 0.9.0: load the chat now, while it is closed, so the next opening is instant (not while the tab is hidden). */
+  prepare(): void {
+    if (this.shownEver || this.prepared || document.visibilityState === 'hidden') return
+    this.prepared = true
+    this.draw()
+  }
+
+  /** Wait for the page's idle time or its button's intent (once), never in a hidden tab. */
+  private waitToPrepare(mode: 'idle' | 'intent'): void {
+    if (mode === 'idle') {
+      if (this.wasLetGo) return
+      let cancelIdle = () => {}
+      const go = () => {
+        if (document.visibilityState === 'hidden') return
+        document.removeEventListener('visibilitychange', go)
+        cancelIdle = whenIdle(() => this.prepare())
+      }
+      document.addEventListener('visibilitychange', go)
+      go()
+      this.cancelPrepare = () => {
+        document.removeEventListener('visibilitychange', go)
+        cancelIdle()
+      }
+      return
+    }
+    const selector = this.getAttribute('prepare-on')
+    if (!selector) return
+    const onIntent = (e: Event) => {
+      let button: Element | null = null
+      try {
+        button = document.querySelector(selector)
+      } catch {
+        return
+      }
+      if (button && e.target instanceof Node && button.contains(e.target)) this.prepare()
+    }
+    document.addEventListener('pointerover', onIntent, true)
+    document.addEventListener('focusin', onIntent, true)
+    this.cancelPrepare = () => {
+      document.removeEventListener('pointerover', onIntent, true)
+      document.removeEventListener('focusin', onIntent, true)
+    }
+  }
 
   /** The page owns the opening: it draws its own launcher (`launcher="false"`). */
   private hostOwns(): boolean {
@@ -687,6 +881,8 @@ export class DataSquaresChatElement extends FrameElement {
   private goTo(next: { mode: ChatMode; layout: ChatLayout }, fromChat = true): void {
     const was = { mode: this.mode, layout: this.layout }
     if (next.mode === was.mode && next.layout === was.layout) return
+    // 0.9.0: Close from full screen goes back to its place quietly: nobody picked that view, so nothing reports it.
+    if (this.closing) return this.applyPlace(next, true)
     const view = chatViewOf(next.mode, next.layout)
     const events: Array<[string, unknown]> = []
     if (next.mode !== was.mode) events.push(['ds-mode-change', { mode: next.mode }])
@@ -745,7 +941,8 @@ export class DataSquaresChatElement extends FrameElement {
   private chatUrl(): string {
     return buildChatUrl({
       baseUrl: this.baseUrl,
-      theme: this.getAttribute('theme') ?? undefined,
+      // 0.8 theme="host": the chat page starts in the host's mode as it is now (later changes are told, not reloaded).
+      theme: this.getAttribute('theme') === 'host' ? (this.hostDarkAtStart ??= hostIsDark(this.ownerDocument, hostThemeStart(this.ownerDocument, this.getAttribute('host-theme-root'), this.parentElement))) ? 'dark' : 'light' : (this.getAttribute('theme') ?? undefined),
       primaryColor: this.getAttribute('primary-color') ?? undefined,
       logoUrl: this.getAttribute('logo-url') ?? undefined,
       background: this.getAttribute('background') ?? undefined,
@@ -781,9 +978,19 @@ export class DataSquaresChatElement extends FrameElement {
 
   private onMessage = (msg: EmbedOutMessage) => {
     switch (msg.type) {
-      case 'ds:ready':
+      case 'ds:ready': {
+        const look = frameLookOf(msg.look)
+        if (look) {
+          this.frameLook = look
+          try {
+            rememberFrameLook(embedOrigin(this.baseUrl), look)
+          } catch {
+            // No origin to keep it under: kept for this element only.
+          }
+        }
         if (msg.contentType === 'chat') this.emit('ds-ready', { items: msg.items ?? [] })
         break
+      }
       case 'ds:chat-answer': {
         const charts = boundedChatCharts(msg.charts)
         const tables = boundedChatTables(msg.tables)
@@ -859,7 +1066,9 @@ export class DataSquaresChatElement extends FrameElement {
   /** Draw the launcher and the box for the mode, load the frame on first show, and tell the chat its mode. */
   private draw(): void {
     if (!this.box) return
-    const mode = this.mode
+    // 0.9.0: what is shown (on a phone, full screen alone) is what the box says and the chat is told.
+    const onScreen = shownView(this.mode, this.layout, this.views, this.narrow?.matches === true)
+    const mode = onScreen.mode
     const open = this.open
     const folds = this.folds()
     const shown = this.shownNow()
@@ -911,7 +1120,7 @@ export class DataSquaresChatElement extends FrameElement {
     s.pointerEvents = 'auto'
     if (!shown) s.display = 'none'
     this.box.setAttribute('data-mode', mode)
-    this.box.setAttribute('data-layout', this.layout)
+    this.box.setAttribute('data-layout', onScreen.layout)
     if (mode === 'inline') {
       this.box.removeAttribute('role')
       this.box.removeAttribute('aria-modal')
@@ -923,18 +1132,47 @@ export class DataSquaresChatElement extends FrameElement {
       this.box.setAttribute('aria-label', this.getAttribute('frame-title') ?? this.defaultFrameTitle())
     }
     this.lockScroll(mode === 'fullscreen' && shown)
+    this.inertPage(mode === 'fullscreen' && shown)
 
-    // The frame: loaded when the chat is first shown, and kept.
-    if (shown) {
+    // The frame: loaded when the chat is first shown, and kept. 0.9.0: or ahead, while closed, once the page is idle.
+    if (shown || this.prepared) {
+      this.cancelPrepare?.()
+      this.cancelPrepare = null
       const iframe = this.ensureFrame(this.onMessage)
       if (iframe && !iframe.isConnected) this.box.append(iframe)
       if (iframe) this.navigate(this.chatUrl())
+      if (!shown && !this.shownEver && this.letGo === undefined) {
+        this.preparedUnseen = true
+        // Prepared and never opened: let go before its session needs renewing; the next intent or opening loads again.
+        this.letGo = setTimeout(() => {
+          this.letGo = undefined
+          if (this.shownEver || this.shownNow()) return
+          this.prepared = false
+          this.wasLetGo = true
+          this.iframe?.remove()
+          this.iframe = null
+          this.src = ''
+          this.draw()
+        }, PREPARED_LIFE_MS)
+      }
+      if (shown && !this.shownEver) {
+        this.shownEver = true
+        clearTimeout(this.letGo)
+        this.letGo = undefined
+        // A preparation that failed while closed is tried again once, by itself, before any error is shown.
+        if (this.preparedUnseen && this.status === 'error') this.reload()
+      }
     } else if (this.iframe) this.navigate(this.chatUrl())
+    else if (!this.cancelPrepare && !this.shownEver) {
+      const mode = this.prepareMode()
+      if (mode) this.waitToPrepare(mode)
+    }
 
     // The chat draws the controls of its place, layout and views; a new page hears it (and the context) again, as the
     // channel waits.
     // 0.8: a Close in every view, whoever draws the launcher.
-    const command = setModeCommand(mode, this.layout, this.backTo, this.views, { closable: true, escapeCloses: this.escapeCloses() })
+    const modeCommand = setModeCommand(mode, onScreen.layout, this.backTo, onScreen.views, { closable: true, escapeCloses: this.escapeCloses() })
+    const command = onScreen.phone ? phoneModeCommand(modeCommand) : modeCommand
     const key = JSON.stringify(command)
     // Lines taken away reach the chat too (an empty list, once lines were sent).
     const texts = setTextsCommand(this.texts, this.textsLines)
@@ -943,6 +1181,14 @@ export class DataSquaresChatElement extends FrameElement {
       this.post(texts)
       this.sentTexts = textsKey
       this.textsLines = Object.keys(texts.texts).length > 0
+    }
+    // 0.8: the theme tokens (and dark), when there are any, or when the page follows the host.
+    const tokens = this.themeTokensNow()
+    const themeCommand = setThemeCommand(tokens, this.themeDark())
+    const themeKey = JSON.stringify(themeCommand)
+    if (this.iframe && (Object.keys(tokens).length > 0 || this.sentTheme || this.getAttribute('theme') === 'host') && (this.sentTheme !== themeKey || this.src !== this.lastSrc)) {
+      this.post(themeCommand)
+      this.sentTheme = themeKey
     }
     if (this.iframe && (this.sentMode !== key || this.src !== this.lastSrc)) {
       this.post(command)
@@ -990,9 +1236,14 @@ export class DataSquaresChatElement extends FrameElement {
   private lastSrc = ''
 
   reload(): void {
+    // 0.9.0: the keyboard in the chat (its Try again, its frame) stays in it: on the frame, which keeps it as it loads.
+    const hadFocus = this.shadowRoot?.activeElement != null || document.activeElement === this
     super.reload()
     if (!this.iframe) return
-    this.post(setModeCommand(this.mode, this.layout, this.backTo, this.views, { closable: true, escapeCloses: this.escapeCloses() }))
+    if (hadFocus) this.iframe.focus()
+    const onScreen = shownView(this.mode, this.layout, this.views, this.narrow?.matches === true)
+    const modeCommand = setModeCommand(onScreen.mode, onScreen.layout, this.backTo, onScreen.views, { closable: true, escapeCloses: this.escapeCloses() })
+    this.post(onScreen.phone ? phoneModeCommand(modeCommand) : modeCommand)
     const texts = setTextsCommand(this.texts, this.textsLines)
     if (texts) this.post(texts)
     if (this.ctx !== undefined) this.post({ type: 'ds:set-context', version: EMBED_PROTOCOL_VERSION, context: this.ctx })
@@ -1051,15 +1302,17 @@ export class DataSquaresChatElement extends FrameElement {
       return
     }
     const texts = this.texts
-    const theme = this.getAttribute('theme')
-    const dark = theme === 'dark' || (theme === 'auto' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches)
-    const fg = dark ? '#f4f4f5' : '#18181b'
-    const muted = dark ? '#a1a1aa' : '#52525b'
+    const own = this.ownLook()
+    const dark = own ? own.dark : this.themeDark()
+    const tokens = this.themeTokensNow()
+    const look = { ...tokens, background: tokens.background ?? own?.background, text: tokens.text ?? own?.text, mutedText: tokens.mutedText ?? own?.mutedText }
+    const fg = look.text ?? (dark ? '#f4f4f5' : '#18181b')
+    const muted = look.mutedText ?? (dark ? '#a1a1aa' : '#52525b')
     const state = this.stateBox ?? document.createElement('div')
     state.setAttribute('part', 'state')
     state.style.cssText =
       `position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;` +
-      `background:${dark ? '#18181b' : '#ffffff'};color:${fg};font:400 14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-align:center`
+      `background:${look.background ?? (dark ? '#18181b' : '#ffffff')};color:${fg};font:400 14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-align:center`
     state.replaceChildren()
     // 0.8: Close, always in the state's top right corner (44 px), loading or not.
     if (this.mode !== 'inline') {
@@ -1095,10 +1348,11 @@ export class DataSquaresChatElement extends FrameElement {
         const b = document.createElement('button')
         b.type = 'button'
         b.textContent = label
-        const accent = cssColour(this.getAttribute('primary-color'), '#111827')
+        // With no colour of the page's or the chat's, near-white on dark (near-black could not be seen there).
+        const accent = cssColour(tokens.primary ?? this.getAttribute('primary-color') ?? own?.primary ?? null, dark ? '#f4f4f5' : '#111827')
         b.style.cssText =
           'min-height:44px;min-width:44px;padding:0 16px;border-radius:8px;font:500 14px/1.2 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer;' +
-          (primary ? `border:0;background:${accent};color:${inkOn(accent)}` : `border:1px solid ${dark ? '#3f3f46' : '#d4d4d8'};background:transparent;color:${fg}`)
+          (primary ? `border:${dark ? '1px solid rgba(255,255,255,0.35)' : '0'};background:${accent};color:${inkOn(accent)}` : `border:1px solid ${dark ? '#3f3f46' : '#d4d4d8'};background:transparent;color:${fg}`)
         b.addEventListener('click', onClick)
         return b
       }
@@ -1109,13 +1363,21 @@ export class DataSquaresChatElement extends FrameElement {
     this.stateBox = state
   }
 
+  /** 0.9.0: the page beside a full screen chat is inert while it shows. */
+  private pageBack: (() => void) | null = null
+  private inertPage(on: boolean): void {
+    if (on && !this.pageBack) this.pageBack = inertBeside(this)
+    else if (!on && this.pageBack) {
+      this.pageBack()
+      this.pageBack = null
+    }
+  }
+
   private lockScroll(on: boolean): void {
-    if (on && this.savedOverflow === null) {
-      this.savedOverflow = document.body.style.overflow
-      document.body.style.overflow = 'hidden'
-    } else if (!on && this.savedOverflow !== null) {
-      document.body.style.overflow = this.savedOverflow
-      this.savedOverflow = null
+    if (on && !this.scrollBack) this.scrollBack = lockPageScroll()
+    else if (!on && this.scrollBack) {
+      this.scrollBack()
+      this.scrollBack = null
     }
   }
 

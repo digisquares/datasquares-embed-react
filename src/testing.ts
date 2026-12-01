@@ -179,8 +179,8 @@ export interface ChatSimulator {
   readonly commands: EmbedInMessage[]
   /** The tokens the component answered token requests with, oldest first. */
   readonly tokens: string[]
-  /** The chat is ready to answer; with a menu token, pass the menu it asks about. */
-  ready(info?: { items?: EmbedMenuItem[] }): void
+  /** The chat is ready to answer; with a menu token, pass the menu it asks about; `look` as a 0.9.0 chat page says it. */
+  ready(info?: { items?: EmbedMenuItem[]; look?: { dark: boolean; background?: string; text?: string; mutedText?: string; primary?: string } }): void
   /**
    * An answer is finished (with the follow-ups it offers, its number in the conversation, the charts and tables it
    * showed, with their formats, and `creditsLow` when the organization is running low on AI credits).
@@ -232,7 +232,8 @@ export function simulateChat(target: HTMLIFrameElement | ParentNode, options: Om
   return {
     commands: embed.commands,
     tokens: embed.tokens,
-    ready: (info = {}) => embed.send({ type: 'ds:ready', version: v, contentType: 'chat', pages: [], item: null, items: info.items ?? [] }),
+    ready: (info = {}) =>
+      embed.send({ type: 'ds:ready', version: v, contentType: 'chat', pages: [], item: null, items: info.items ?? [], ...(info.look ? { look: info.look } : {}) }),
     answer: (a) =>
       embed.send({
         type: 'ds:chat-answer',

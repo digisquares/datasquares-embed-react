@@ -205,7 +205,7 @@ describe('<datasquares-chat> views', () => {
   })
 })
 
-describe('<datasquares-chat> 0.6 review round', () => {
+describe('<datasquares-chat> 0.6: more cases', () => {
   it('view="side" without open stays folded, as mode="docked" does (the React component agrees)', () => {
     const el = chat({ view: 'side', views: 'side fullscreen split' })
     expect(el.mode).toBe('docked')
@@ -302,7 +302,7 @@ describe('<datasquares-chat> 0.6 review round', () => {
   })
 })
 
-describe('<datasquares-chat> 0.6 second review round', () => {
+describe('<datasquares-chat> 0.6: more cases (2)', () => {
   it('a view moved from full screen to side keeps the chat showing; a folded panel moved to side stays folded', () => {
     const el = chat({ view: 'fullscreen', views: 'side fullscreen split' })
     el.setAttribute('view', 'side')
@@ -385,7 +385,7 @@ function fakeCanvas() {
   return vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((() => ctx) as never)
 }
 
-describe('<datasquares-chat> 0.6 third review round', () => {
+describe('<datasquares-chat> 0.6: more cases (3)', () => {
   it('reads any CSS colour for the launcher\u2019s label: oklch, lab, color() and color-mix', () => {
     fakeCanvas()
     expect(launcherOf(chat({ 'primary-color': 'oklch(0.95 0.12 100)' })).style.color).toBe('rgb(0, 0, 0)')

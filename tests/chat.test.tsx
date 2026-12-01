@@ -444,7 +444,7 @@ describe('the three modes on one frame', () => {
     expect(frame().closest('[data-ds-chat-mode]')!.getAttribute('data-ds-chat-mode')).toBe('inline')
   })
 
-  it('a host controlling mode itself: full screen entered from inline goes back to inline (review)', () => {
+  it('a host controlling mode itself: full screen entered from inline goes back to inline', () => {
     const onModeChange = vi.fn()
     const { rerender } = render(<DataSquaresChat baseUrl={BASE} getToken={getToken} mode="inline" onModeChange={onModeChange} />)
     const chat = simulateChat(frame())

@@ -32,6 +32,11 @@ export interface FrameBridgeOptions {
   src: string
   getToken?: () => Promise<string>
   loadTimeoutMs: number
+  /**
+   * 0.9.0, the chat: loadTimeoutMs runs from the frame being pointed at its address to its ds:ready (its token and
+   * session included), not from its load event to its first word.
+   */
+  untilReady?: boolean
   /** Command kinds of which only the last waits for the frame. */
   lastWins: ReadonlySet<EmbedInMessage['type']>
   /** Command kinds whose last one is sent again when the page in the frame loads itself again. */
@@ -45,7 +50,7 @@ export interface FrameBridgeOptions {
 }
 
 export function useFrameBridge(o: FrameBridgeOptions) {
-  const { embedOrigin, src, loadTimeoutMs } = o
+  const { embedOrigin, src, loadTimeoutMs, untilReady = false } = o
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
   // Bumped by reload(): a new key is a new iframe, and so a new page in it.
   const [reloadKey, setReloadKey] = useState(0)
@@ -110,13 +115,22 @@ export function useFrameBridge(o: FrameBridgeOptions) {
     readySeenRef.current = false
     loadsRef.current = 0
     setStatus('loading')
-    return () => clearTimeout(loadTimerRef.current)
-  }, [src, embedOrigin, reloadKey, setStatus])
+    if (untilReady && iframeRef.current) armRef.current()
+    return () => {
+      clearTimeout(loadTimerRef.current)
+      loadTimerRef.current = undefined
+    }
+  }, [src, embedOrigin, reloadKey, setStatus, untilReady])
 
-  // The frame finished loading: its page now has loadTimeoutMs to speak.
+  // The frame finished loading: its page now has loadTimeoutMs to speak (the chat: to say it is ready, counted from
+  // its address, or from here when its iframe came after it).
   const onFrameLoad = useCallback(() => {
-    clearTimeout(loadTimerRef.current)
     loadsRef.current += 1
+    if (untilReady) {
+      armRef.current()
+      return
+    }
+    clearTimeout(loadTimerRef.current)
     if (liveRef.current || loadTimeoutMs <= 0) return
     loadTimerRef.current = setTimeout(() => {
       if (liveRef.current) return
@@ -129,7 +143,27 @@ export function useFrameBridge(o: FrameBridgeOptions) {
         ),
       })
     }, loadTimeoutMs)
-  }, [embedOrigin, loadTimeoutMs, reportError])
+  }, [embedOrigin, loadTimeoutMs, reportError, untilReady])
+  const armRef = useRef<() => void>(() => {})
+  armRef.current = () => {
+    if (loadTimeoutMs <= 0 || loadTimerRef.current !== undefined || readySeenRef.current) return
+    loadTimerRef.current = setTimeout(() => {
+      loadTimerRef.current = undefined
+      if (readySeenRef.current) return
+      reportError({
+        kind: 'timeout',
+        cause: new Error(
+          `The DataSquares chat at ${embedOrigin} did not say it was ready within ${loadTimeoutMs} ms. Check that baseUrl is right, ` +
+            "that this page's Content-Security-Policy allows it in frame-src, that this site is on the embed's allowed domains, " +
+            'and that no referrerpolicy="no-referrer" hides this page from it.',
+        ),
+      })
+    }, loadTimeoutMs)
+  }
+  const disarm = () => {
+    clearTimeout(loadTimerRef.current)
+    loadTimerRef.current = undefined
+  }
 
   useEffect(() => {
     let disposed = false
@@ -142,7 +176,7 @@ export function useFrameBridge(o: FrameBridgeOptions) {
 
       if (!liveRef.current) {
         liveRef.current = true
-        clearTimeout(loadTimerRef.current)
+        if (!untilReady) disarm()
         flush()
       }
 
@@ -152,10 +186,12 @@ export function useFrameBridge(o: FrameBridgeOptions) {
           // The page loaded itself again (it said ready before, or the frame loaded twice): it knows nothing of the host.
           if (readySeenRef.current || loadsRef.current > 1) for (const kept of keptRef.current.values()) send(kept)
           readySeenRef.current = true
+          disarm()
           loadsRef.current = Math.min(loadsRef.current, 1)
           setStatus('ready')
           break
         case 'ds:error':
+          disarm()
           reportError(embedErrorOf(msg))
           break
         case 'ds:token-request': {
@@ -219,6 +255,7 @@ export function useFrameBridge(o: FrameBridgeOptions) {
     readySeenRef.current = false
     loadsRef.current = 0
     clearTimeout(loadTimerRef.current)
+    loadTimerRef.current = undefined
     setReloadKey((k) => k + 1)
   }, [])
 

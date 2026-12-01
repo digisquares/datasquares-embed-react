@@ -134,7 +134,7 @@ describe('<datasquares-chat>', () => {
     expect(sim.commands.slice(-2)).toEqual([{ type: 'ds:new-conversation', version: 1 }, { type: 'ds:open-conversation', version: 1, conversationId: 'c-1' }])
   })
 
-  it('a getToken and a context the page set before the element upgraded are kept (review)', async () => {
+  it('a getToken and a context the page set before the element upgraded are kept', async () => {
     // An element made where custom elements don't run (a template's document) is plain until it joins the page.
     const early = document.createElement('template').content.ownerDocument.createElement('datasquares-chat') as DataSquaresChatElement
     early.setAttribute('base-url', BASE)
@@ -151,7 +151,7 @@ describe('<datasquares-chat>', () => {
     expect(early.context).toEqual({ itemId: ITEM.id })
   })
 
-  it('a command sent before the chat was ever shown, or before the element joined the page, waits for it (review)', () => {
+  it('a command sent before the chat was ever shown, or before the element joined the page, waits for it', () => {
     const folded = chat()
     folded.openConversation('c-1')
     expect(frameOf(folded)).toBeNull()
@@ -170,7 +170,7 @@ describe('<datasquares-chat>', () => {
     expect(later.commands).toContainEqual({ type: 'ds:new-conversation', version: 1 })
   })
 
-  it('moved in the page, its new frame hears the mode and the context again (review)', () => {
+  it('moved in the page, its new frame hears the mode and the context again', () => {
     const el = chat({ mode: 'inline' })
     el.context = { itemId: ITEM.id }
     simulateChat(frameOf(el)!, { act: now }).ready()
@@ -182,7 +182,7 @@ describe('<datasquares-chat>', () => {
     expect(sim.context).toEqual({ itemId: ITEM.id })
   })
 
-  it('a base-url on another origin starts a new frame that hears that origin (review)', async () => {
+  it('a base-url on another origin starts a new frame that hears that origin', async () => {
     const el = chat({ mode: 'inline' })
     el.getToken = () => Promise.resolve('signed.person.token')
     const first = frameOf(el)!
