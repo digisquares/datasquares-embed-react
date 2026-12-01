@@ -8,6 +8,9 @@
  *    `lastWins`, only the last waits. `newPage()` (a new address, a reload) makes commands wait again, and the status
  *    `loading` again.
  *  - A frame that loads but never speaks within `loadTimeoutMs` is `timeout`.
+ *  - 0.8: the page in the frame may load itself again (after a deploy, a chunk it cannot fetch makes it reload): a
+ *    second `ds:ready` on the same page, or a second load of the frame, is a new page. The last command of each kind in
+ *    `resend` (what the page must know to draw itself: its place, the host's words, the context) is sent to it again.
  *  - `ds:token-request` is answered with `getToken()`'s token (ds:token), at the exact origin; `ds:error` is an error;
  *    `ds:ready` is `ready`. Every message, these included, then reaches `onMessage`.
  */
@@ -53,6 +56,8 @@ export interface FrameChannelOptions {
   loadTimeoutMs: number
   /** Command kinds of which only the last waits for the frame. */
   lastWins: ReadonlySet<EmbedInMessage['type']>
+  /** Command kinds whose last one is sent again when the page in the frame loads itself again. */
+  resend?: ReadonlySet<EmbedInMessage['type']>
   /** The element's name, for the console in development. */
   name: string
   onMessage: (msg: EmbedOutMessage) => void
@@ -66,6 +71,11 @@ export class FrameChannel {
   private iframe: HTMLIFrameElement | null = null
   private live = false
   private queue: EmbedInMessage[] = []
+  /** The last command of each `resend` kind. */
+  private kept = new Map<EmbedInMessage['type'], EmbedInMessage>()
+  /** This page has said ds:ready; the frame has loaded this many times since it was pointed at its address. */
+  private readySeen = false
+  private loads = 0
   private timer: ReturnType<typeof setTimeout> | undefined
   private disposed = false
   private readonly listener = (event: MessageEvent) => this.receive(event)
@@ -83,6 +93,8 @@ export class FrameChannel {
   /** A new page in the frame (a new address, a reload): it must speak again before commands go out. */
   newPage(): void {
     this.live = false
+    this.readySeen = false
+    this.loads = 0
     clearTimeout(this.timer)
     this.setStatus('loading')
   }
@@ -90,6 +102,7 @@ export class FrameChannel {
   /** The frame finished loading: its page now has loadTimeoutMs to speak. */
   frameLoaded(): void {
     clearTimeout(this.timer)
+    this.loads += 1
     const { loadTimeoutMs, embedOrigin } = this.o
     if (this.live || loadTimeoutMs <= 0) return
     this.timer = setTimeout(() => {
@@ -107,6 +120,7 @@ export class FrameChannel {
 
   /** Send a command now if the frame listens, else when it first speaks. */
   post(msg: EmbedInMessage): void {
+    if (this.o.resend?.has(msg.type)) this.kept.set(msg.type, msg)
     if (this.live) {
       this.send(msg)
       return
@@ -155,6 +169,10 @@ export class FrameChannel {
     const msg = event.data
     switch (msg.type) {
       case 'ds:ready':
+        // The page loaded itself again (it said ready before, or the frame loaded twice): it knows nothing of the host.
+        if (this.readySeen || this.loads > 1) for (const kept of this.kept.values()) this.send(kept)
+        this.readySeen = true
+        this.loads = Math.min(this.loads, 1)
         this.setStatus('ready')
         break
       case 'ds:error':

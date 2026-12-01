@@ -10,6 +10,9 @@
  *    listens). Of the kinds in `lastWins`, only the last waits. A new `src` (or `reload`) is a new page: commands wait
  *    again, and the status is `loading` again.
  *  - A frame that loads but never speaks within `loadTimeoutMs` is `timeout`.
+ *  - 0.8: the page in the frame may load itself again (after a deploy, a chunk it cannot fetch makes it reload): a
+ *    second `ds:ready` on the same page, or a second load of the frame, is a new page. The last command of each kind in
+ *    `resend` (what the page must know to draw itself: its place, the host's words, the context) is sent to it again.
  *  - `ds:token-request` is answered with `getToken()`'s token (ds:token), at the exact origin; `ds:error` is an error;
  *    `ds:ready` is `ready`. Every message, these included, then reaches `onMessage`.
  */
@@ -31,6 +34,8 @@ export interface FrameBridgeOptions {
   loadTimeoutMs: number
   /** Command kinds of which only the last waits for the frame. */
   lastWins: ReadonlySet<EmbedInMessage['type']>
+  /** Command kinds whose last one is sent again when the page in the frame loads itself again. */
+  resend?: ReadonlySet<EmbedInMessage['type']>
   /** The component's name, for the console in development. */
   name: string
   /** Every message the frame sends, after the bridge's own handling. */
@@ -79,6 +84,10 @@ export function useFrameBridge(o: FrameBridgeOptions) {
   const liveRef = useRef(false)
   const queueRef = useRef<EmbedInMessage[]>([])
   const loadTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  // The last command of each `resend` kind; whether this page said ds:ready, and how often the frame loaded since.
+  const keptRef = useRef(new Map<EmbedInMessage['type'], EmbedInMessage>())
+  const readySeenRef = useRef(false)
+  const loadsRef = useRef(0)
 
   const send = useCallback(
     (msg: EmbedInMessage) => {
@@ -98,6 +107,8 @@ export function useFrameBridge(o: FrameBridgeOptions) {
   // A new src (or a reload) is a new page in the frame: it must speak again before commands go out.
   useEffect(() => {
     liveRef.current = false
+    readySeenRef.current = false
+    loadsRef.current = 0
     setStatus('loading')
     return () => clearTimeout(loadTimerRef.current)
   }, [src, embedOrigin, reloadKey, setStatus])
@@ -105,6 +116,7 @@ export function useFrameBridge(o: FrameBridgeOptions) {
   // The frame finished loading: its page now has loadTimeoutMs to speak.
   const onFrameLoad = useCallback(() => {
     clearTimeout(loadTimerRef.current)
+    loadsRef.current += 1
     if (liveRef.current || loadTimeoutMs <= 0) return
     loadTimerRef.current = setTimeout(() => {
       if (liveRef.current) return
@@ -137,6 +149,10 @@ export function useFrameBridge(o: FrameBridgeOptions) {
       const msg = event.data
       switch (msg.type) {
         case 'ds:ready':
+          // The page loaded itself again (it said ready before, or the frame loaded twice): it knows nothing of the host.
+          if (readySeenRef.current || loadsRef.current > 1) for (const kept of keptRef.current.values()) send(kept)
+          readySeenRef.current = true
+          loadsRef.current = Math.min(loadsRef.current, 1)
           setStatus('ready')
           break
         case 'ds:error':
@@ -176,11 +192,12 @@ export function useFrameBridge(o: FrameBridgeOptions) {
       disposed = true
       window.removeEventListener('message', listener)
     }
-  }, [embedOrigin, flush, reportError, setStatus])
+  }, [embedOrigin, flush, reportError, send, setStatus])
 
   /** Send a command now if the frame listens, else when it first speaks. */
   const post = useCallback(
     (msg: EmbedInMessage) => {
+      if (opts.current.resend?.has(msg.type)) keptRef.current.set(msg.type, msg)
       if (liveRef.current) {
         send(msg)
         return
@@ -199,6 +216,8 @@ export function useFrameBridge(o: FrameBridgeOptions) {
   /** Load the frame again from the start. */
   const reload = useCallback(() => {
     liveRef.current = false
+    readySeenRef.current = false
+    loadsRef.current = 0
     clearTimeout(loadTimerRef.current)
     setReloadKey((k) => k + 1)
   }, [])

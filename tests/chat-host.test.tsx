@@ -32,7 +32,7 @@ afterEach(() => {
   document.body.replaceChildren()
 })
 
-/** A page like AGMS's: its own button and open state, and the chat. */
+/** A host page with its own button and open state, and the chat. */
 function Host(props: Partial<DataSquaresChatProps>) {
   const [open, setOpen] = useState(false)
   return (
@@ -533,5 +533,17 @@ describe('0.8: Close always shows', () => {
     }
     render(<DataSquaresChat baseUrl={BASE} getToken={getToken} defaultMode="inline" />)
     expect(within(screen.getByRole('status')).queryByRole('button', { name: 'Close' })).toBeNull()
+  })
+})
+
+describe('0.8: the loading state\'s Close is the heading\'s', () => {
+  it('8 px from the top, 12 px from the right, a 20 px icon in the text colour, so it does not move when the chat loads', () => {
+    render(<Host theme="dark" />)
+    press()
+    const close = document.querySelector<HTMLButtonElement>('[data-ds-chat-state-close]')!
+    expect(close.style.top).toBe('8px')
+    expect(close.style.right).toBe('12px')
+    expect(close.querySelector('svg')!.getAttribute('width')).toBe('20')
+    expect(close.style.color).toBe('rgb(244, 244, 245)')
   })
 })

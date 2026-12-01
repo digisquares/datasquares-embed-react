@@ -264,3 +264,48 @@ describe('<datasquares-chat>: 0.8 Close always shows', () => {
     expect(stateOf(inline)!.querySelector('button[aria-label="Close"]')).toBeNull()
   })
 })
+
+describe('<datasquares-chat> 0.8: Close in full screen with our launcher', () => {
+  it('closes to the launcher with no dock drawn on the way: no ds-dock-change, the CSS width never set', () => {
+    const el = chat({ view: 'fullscreen', views: 'side split fullscreen', 'dock-width': '460' })
+    const sim = simulateChat(frameOf(el)!)
+    sim.ready()
+    const heard: string[] = []
+    for (const name of ['ds-view-change', 'ds-dock-change', 'ds-open-change']) el.addEventListener(name, (e) => heard.push(`${name} ${JSON.stringify((e as CustomEvent).detail)}`))
+    const widths: string[] = []
+    const watch = new MutationObserver(() => widths.push(document.documentElement.style.getPropertyValue('--ds-chat-dock-width')))
+    watch.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
+    sim.requestMode('minimized')
+    watch.disconnect()
+    expect(el.mode).toBe('docked')
+    expect(el.open).toBe(false)
+    expect(heard.filter((h) => h.startsWith('ds-dock-change'))).toEqual([])
+    expect(heard).toContain('ds-view-change {"view":"side"}')
+    expect(widths.filter(Boolean)).toEqual([])
+    expect(boxOf(el).style.display).toBe('none')
+  })
+
+  it('a page that cancels the way back keeps the chat in full screen, shown', () => {
+    const el = chat({ view: 'fullscreen', views: 'side split fullscreen' })
+    const sim = simulateChat(frameOf(el)!)
+    sim.ready()
+    el.addEventListener('ds-view-change', (e) => e.preventDefault())
+    sim.requestMode('minimized')
+    expect(el.mode).toBe('fullscreen')
+    expect(boxOf(el).style.display).not.toBe('none')
+  })
+})
+
+describe('<datasquares-chat> 0.8: the loading state\'s Close is the heading\'s', () => {
+  it('8 px from the top, 12 px from the right, a 20 px icon in the text colour, so it does not move when the chat loads', () => {
+    const el = chat({ ...HOST, theme: 'light' })
+    el.setOpen(true)
+    const close = stateOf(el)!.querySelector<HTMLButtonElement>('[data-state-close]')!
+    expect(close.style.top).toBe('8px')
+    expect(close.style.right).toBe('12px')
+    expect(close.style.width).toBe('44px')
+    expect(close.querySelector('svg')!.getAttribute('width')).toBe('20')
+    // The text colour (#18181b), not the muted grey.
+    expect(close.style.color).toBe('rgb(24, 24, 27)')
+  })
+})

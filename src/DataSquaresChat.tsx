@@ -48,7 +48,7 @@
  * each limit reached (with what is left and when it comes back, when the chat says), and the organization running low
  * on AI credits (`creditsLow` on an answer).
  */
-import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import {
   CHAT_CONTEXT_LIMITS,
   CHAT_VIEWS,
@@ -390,6 +390,8 @@ function dockTarget(top: ChatDockTop | undefined): DockTopSource {
 
 /** Commands of these kinds replace a waiting one of the same kind. */
 const LAST_WINS: ReadonlySet<EmbedInMessage['type']> = new Set(['ds:set-mode', 'ds:open-conversation', 'ds:new-conversation', 'ds:set-context', 'ds:set-texts'])
+/** What the page needs to draw itself, sent again when it loads itself again (0.8). */
+const CHAT_RESEND: ReadonlySet<EmbedInMessage['type']> = new Set(['ds:set-mode', 'ds:set-context', 'ds:set-texts'])
 
 /** A context within the chat's bounds: what is past them is left out (and, in development, said). */
 function boundedContext(c: ChatContext | null, warn: (text: string) => void): ChatContext | null {
@@ -417,31 +419,30 @@ function boundedContext(c: ChatContext | null, warn: (text: string) => void): Ch
 
 const NARROW = '(max-width: 640px)'
 
-/** The window's width, kept as it resizes (1280 where there is no window: a server render). */
+const onResize = (change: () => void) => {
+  window.addEventListener('resize', change)
+  return () => window.removeEventListener('resize', change)
+}
+const SERVER_WIDTH = 1280
+
+/**
+ * The window's width, kept as it resizes. A server render assumes 1280, and so does hydrating it (React reads the
+ * server's value first, then the window's): the first render matches the server's HTML, then the width corrects itself.
+ */
 function useViewportWidth(): number {
-  const [width, setWidth] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1280))
-  useEffect(() => {
-    const read = () => setWidth(window.innerWidth)
-    read()
-    window.addEventListener('resize', read)
-    return () => window.removeEventListener('resize', read)
-  }, [])
-  return width
+  return useSyncExternalStore(onResize, () => window.innerWidth, () => SERVER_WIDTH)
 }
 
-/** Whether the window is phone-narrow (never, where there is no matchMedia: a server render, a test's DOM). */
+const narrowQuery = () => (typeof window.matchMedia === 'function' ? window.matchMedia(NARROW) : null)
+const onNarrowChange = (change: () => void) => {
+  const mql = narrowQuery()
+  mql?.addEventListener?.('change', change)
+  return () => mql?.removeEventListener?.('change', change)
+}
+
+/** Whether the window is phone-narrow (never in a server render and its hydration, nor where there is no matchMedia). */
 function useNarrow(): boolean {
-  const query = () => (typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(NARROW) : null)
-  const [narrow, setNarrow] = useState(() => query()?.matches ?? false)
-  useEffect(() => {
-    const mql = query()
-    if (!mql) return
-    const on = () => setNarrow(mql.matches)
-    on()
-    mql.addEventListener?.('change', on)
-    return () => mql.removeEventListener?.('change', on)
-  }, [])
-  return narrow
+  return useSyncExternalStore(onNarrowChange, () => narrowQuery()?.matches ?? false, () => false)
 }
 
 const cssColour = (c: string | undefined, fallback: string) => (!c ? fallback : /^[0-9a-f]{3,8}$/i.test(c) ? `#${c}` : c)
@@ -730,6 +731,7 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
     getToken,
     loadTimeoutMs,
     lastWins: LAST_WINS,
+    resend: CHAT_RESEND,
     name: 'DataSquaresChat',
     onMessage,
     onError: props.onError ? (error) => callbacks.current.onError?.(error) : undefined,

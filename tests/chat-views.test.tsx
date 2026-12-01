@@ -696,6 +696,18 @@ describe('0.8: split is a docked panel about twice the side panel\'s width', () 
     expect(splitWidthOf(-5, 420, 1440)).toBe(840)
   })
 
+  it('SDK-2: a split that cannot show both panes (the frame under 760 px) docks at the side panel\'s width, never wider', () => {
+    // 800 and 1024 px windows: a quarter kept leaves less than 761 px, so the dock is the side panel's.
+    expect(splitWidthOf(undefined, 460, 800)).toBe(460)
+    expect(splitWidthOf(undefined, 460, 1024)).toBe(460)
+    expect(splitWidthOf(undefined, 460, 1080)).toBe(460)
+    // From 1081 px both panes fit: 761 px (a 760 px frame and the dock's edge).
+    expect(splitWidthOf(undefined, 460, 1081)).toBe(761)
+    // A split asked narrower than both panes need is as wide as they need, where the window has room.
+    expect(splitWidthOf(600, 460, 1536)).toBe(761)
+    expect(splitWidthOf(undefined, 360, 1536)).toBe(761)
+  })
+
   it('docked on the side panel\'s edge, under its top, full height; the page made room for and told; resizing keeps the clamp', () => {
     setWidth(1440)
     const onDockChange = vi.fn()

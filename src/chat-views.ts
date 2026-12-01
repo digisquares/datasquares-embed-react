@@ -67,14 +67,23 @@ export function splitKeeps(viewport: number): number {
   return Math.max(320, Math.round(viewport * 0.25))
 }
 
+/** 0.8: the chat draws its two panes from this frame width (px); narrower, it shows the conversation alone. */
+export const SPLIT_MIN_FRAME = 760
+
+/** The narrowest docked split that shows both panes: the frame's minimum and the dock's 1 px edge, inside its width. */
+export const SPLIT_MIN_DOCK = SPLIT_MIN_FRAME + 1
+
 /**
- * 0.8: the px a docked split covers: the width asked for (`splitWidth`), else twice the side panel's; never more than
- * leaves the host's page a quarter of the window (at least 320 px) — and never less than the side panel, so a narrow
- * window gets the side panel's width (where the chat shows the conversation alone).
+ * 0.8: the px a docked split covers: the width asked for (`splitWidth`), else twice the side panel's, and never less
+ * than both panes need (761); never more than leaves the host's page a quarter of the window (at least 320 px). A window
+ * too narrow for both panes beside that quarter (under about 1080 px) gets the side panel's width: the chat there shows
+ * the conversation alone, and its switch says Side panel — never a wider dock that shows one pane.
  */
 export function splitWidthOf(asked: number | null | undefined, dockWidth: number, viewport: number): number {
   const want = typeof asked === 'number' && Number.isFinite(asked) && asked > 0 ? asked : Math.round(dockWidth * SPLIT_FACTOR)
-  return Math.round(Math.max(Math.min(want, viewport - splitKeeps(viewport)), Math.min(dockWidth, viewport)))
+  const fits = Math.min(Math.max(want, SPLIT_MIN_DOCK, dockWidth), viewport - splitKeeps(viewport))
+  const side = Math.min(dockWidth, viewport)
+  return Math.round(fits >= SPLIT_MIN_DOCK ? Math.max(fits, side) : side)
 }
 
 /**

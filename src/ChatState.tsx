@@ -5,7 +5,7 @@
  * started). Your `loadingFallback` / `errorFallback` replace them; `null` shows nothing.
  */
 import { useEffect, useState } from 'react'
-import { DEFAULT_TEXTS, type ChatTexts } from './chat-host.js'
+import { DEFAULT_TEXTS, STATE_CLOSE, type ChatTexts } from './chat-host.js'
 
 const FONT = '400 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
 
@@ -32,7 +32,7 @@ export interface ChatStateProps {
   onClose?: () => void
 }
 
-/** 0.8: Close, always in the state's top right corner (44 px), loading or not: the owner's "always close button should be visible". */
+/** 0.8: Close, always in the state's top right corner (44 px), loading or not, where the heading's Close is (STATE_CLOSE). */
 function CornerClose({ label, color, onClose }: { label: string; color: string; onClose: () => void }) {
   return (
     <button
@@ -41,9 +41,9 @@ function CornerClose({ label, color, onClose }: { label: string; color: string; 
       title={label}
       onClick={onClose}
       data-ds-chat-state-close=""
-      style={{ position: 'absolute', top: 6, right: 6, display: 'grid', placeItems: 'center', width: 44, height: 44, border: 0, borderRadius: 8, background: 'transparent', color, cursor: 'pointer' }}
+      style={{ position: 'absolute', top: STATE_CLOSE.top, right: STATE_CLOSE.right, display: 'grid', placeItems: 'center', width: 44, height: 44, border: 0, borderRadius: 8, background: 'transparent', color, cursor: 'pointer' }}
     >
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <svg width={STATE_CLOSE.icon} height={STATE_CLOSE.icon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M18 6 6 18" />
         <path d="m6 6 12 12" />
       </svg>
@@ -72,7 +72,7 @@ export function ChatState({ kind, text, texts, dark, accent, accentInk, onRetry,
   if (kind === 'loading') {
     return (
       <div style={box} role="status" aria-live="polite" data-ds-chat-state="loading">
-        {onClose && <CornerClose label={texts.close ?? DEFAULT_TEXTS.close} color={muted} onClose={onClose} />}
+        {onClose && <CornerClose label={texts.close ?? DEFAULT_TEXTS.close} color={fg} onClose={onClose} />}
         <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="12" r="9" fill="none" stroke={muted} strokeOpacity="0.3" strokeWidth="2.5" />
           <path d="M12 3a9 9 0 0 1 9 9" fill="none" stroke={muted} strokeWidth="2.5" strokeLinecap="round">
@@ -93,7 +93,7 @@ export function ChatState({ kind, text, texts, dark, accent, accentInk, onRetry,
   }
   return (
     <div style={box} role="alert" data-ds-chat-state="error">
-      {onClose && <CornerClose label={texts.close ?? DEFAULT_TEXTS.close} color={muted} onClose={onClose} />}
+      {onClose && <CornerClose label={texts.close ?? DEFAULT_TEXTS.close} color={fg} onClose={onClose} />}
       <p style={{ margin: 0, maxWidth: 360 }}>{text}</p>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
         {onRetry && (

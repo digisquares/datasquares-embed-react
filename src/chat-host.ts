@@ -33,6 +33,12 @@ export interface ChatTexts extends ChatHostTexts {
   close?: string
 }
 
+/**
+ * 0.8: the loading and error states' Close: where the chat's heading draws its own Close once it loads (8 px from the
+ * top, 12 px from the right, a 44 px target, a 20 px icon in the text colour), so it does not move or change then.
+ */
+export const STATE_CLOSE = { top: 8, right: 12, icon: 20 } as const
+
 export const DEFAULT_TEXTS: Required<Omit<ChatTexts, keyof ChatHostTexts>> = {
   loading: 'Opening Ask AI…',
   error: 'Ask AI could not start. Try again in a moment.',

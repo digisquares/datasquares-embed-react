@@ -43,7 +43,7 @@ import {
 } from './protocol.js'
 import { buildChatUrl, buildEmbedUrl, buildSessionEmbedUrl, chatDownloadsOf, chatDownloadsProblem, type ChatDownload, embedOrigin, type EmbedFont, type EmbedMenuLayout } from './urls.js'
 import { DEFAULT_LOAD_TIMEOUT_MS, FrameChannel, TokenShapeError, type EmbedError, type EmbedStatus } from './frame-channel.js'
-import { DEFAULT_TEXTS, boundedTexts, errorText, keyboardIsOurs, setTextsCommand, textsOf, type ChatTexts } from './chat-host.js'
+import { DEFAULT_TEXTS, STATE_CLOSE, boundedTexts, errorText, keyboardIsOurs, setTextsCommand, textsOf, type ChatTexts } from './chat-host.js'
 import {
   DEFAULT_DOCK_WIDTH,
   setDockVariables,
@@ -129,6 +129,8 @@ abstract class FrameElement extends ElementBase {
   protected src = ''
   protected abstract readonly elementName: string
   protected abstract readonly lastWins: ReadonlySet<EmbedInMessage['type']>
+  /** Command kinds sent again when the page in the frame loads itself again (0.8). */
+  protected readonly resend: ReadonlySet<EmbedInMessage['type']> = new Set()
 
   /** `loading`, `ready` or `error`. */
   get status(): EmbedStatus {
@@ -196,6 +198,7 @@ abstract class FrameElement extends ElementBase {
         },
         loadTimeoutMs: intOf(this.getAttribute('load-timeout'), DEFAULT_LOAD_TIMEOUT_MS),
         lastWins: this.lastWins,
+        resend: this.resend,
         name: this.elementName,
         onMessage,
         onError: (error) => this.emit('ds-error', error),
@@ -349,6 +352,7 @@ export class DataSquaresChatElement extends FrameElement {
   ]
   protected readonly elementName = 'datasquares-chat'
   protected readonly lastWins = CHAT_LAST_WINS
+  protected readonly resend: ReadonlySet<EmbedInMessage['type']> = new Set(['ds:set-mode', 'ds:set-context', 'ds:set-texts'])
   private box!: HTMLDivElement
   private launcher!: HTMLButtonElement
   /** Full screen's way back: the place and layout it was entered from. */
@@ -728,7 +732,7 @@ export class DataSquaresChatElement extends FrameElement {
     this.applying = true
     try {
       // A chat that shows keeps showing in a panel or a dock; a folded one stays folded.
-      if (openFolds && (next.mode === 'panel' || next.mode === 'docked') && !this.open && was.mode !== 'panel' && was.mode !== 'docked' && (was.mode === 'inline' || !this.hostOwns())) this.open = true
+      if (openFolds && !this.closing && (next.mode === 'panel' || next.mode === 'docked') && !this.open && was.mode !== 'panel' && was.mode !== 'docked' && (was.mode === 'inline' || !this.hostOwns())) this.open = true
       if (was.mode !== next.mode) this.mode = next.mode
       if (was.layout !== next.layout) this.layout = next.layout
       if (this.hasAttribute('view')) this.syncView()
@@ -1011,9 +1015,31 @@ export class DataSquaresChatElement extends FrameElement {
     }
     if (this.mode !== 'fullscreen') return
     const back = this.backTo
-    this.goTo(back)
-    if (back.mode === 'panel' || back.mode === 'docked') this.open = false
+    if (back.mode !== 'panel' && back.mode !== 'docked') return this.goTo(back)
+    // Closed first, then back to its place (folded): the dock it goes back to is never drawn, nor told to the page.
+    const wasOpen = this.open
+    this.closing = true
+    try {
+      this.quietly(() => (this.open = false))
+      this.goTo(back)
+    } finally {
+      this.closing = false
+    }
+    // A page that cancelled the switch: still in full screen, open as it was.
+    if (this.mode === 'fullscreen') this.quietly(() => (this.open = wasOpen))
   }
+  /** Set attributes without the redraw each would cause. */
+  private quietly(set: () => void): void {
+    const was = this.applying
+    this.applying = true
+    try {
+      set()
+    } finally {
+      this.applying = was
+    }
+  }
+  /** While Close takes full screen back to a place that folds: it stays folded. */
+  private closing = false
 
   private drawState(): void {
     if (!this.box) return
@@ -1043,8 +1069,8 @@ export class DataSquaresChatElement extends FrameElement {
       close.setAttribute('aria-label', label)
       close.title = label
       close.setAttribute('data-state-close', '')
-      close.style.cssText = `position:absolute;top:6px;right:6px;display:grid;place-items:center;width:44px;height:44px;border:0;border-radius:8px;background:transparent;color:${muted};cursor:pointer`
-      close.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>'
+      close.style.cssText = `position:absolute;top:${STATE_CLOSE.top}px;right:${STATE_CLOSE.right}px;display:grid;place-items:center;width:44px;height:44px;border:0;border-radius:8px;background:transparent;color:${fg};cursor:pointer`
+      close.innerHTML = `<svg width="${STATE_CLOSE.icon}" height="${STATE_CLOSE.icon}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`
       close.addEventListener('click', () => this.closeChat())
       state.append(close)
     }
