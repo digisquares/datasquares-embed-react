@@ -31,6 +31,15 @@
   `personBudgetReached` and `rateLimited`, which the chat shows under its own
   sentence when a limit stops a question.
 - `identity`: when it changes, the chat starts from nothing with a new token.
+- `downloads` (`downloads` on the element): narrows the chat's downloads.
+  Where the embed app allows them (its administrator's **Let people download
+  the chat's results (Excel and PDF)**, off by default), each chart and table
+  has a **Download** with Excel and PDF; `downloads={false}` (`"none"`)
+  offers none in your page, `downloads={['pdf']}` (`"pdf"`) only the formats
+  named. It can never widen what the app allows. Sent in the chat's address
+  (`downloads=none` or `downloads=xlsx,pdf`); a chat page that predates it
+  ignores it. **View all rows** (all a result's rows, a page at a time) is not
+  a download and is not changed by it.
 - Protocol (additive, version 1): `ds:set-mode` may carry `closable: true`
   and `escape: 'close'`; the new command `ds:set-texts` carries your limit
   lines. A chat page that predates 0.7 ignores both.

@@ -456,6 +456,7 @@ token route, the greeting and the suggested questions.
 | `closeOnEscape` | 0.7: Esc closes the chat in the dock and in the view it was opened in (default: on when your page owns the opening). |
 | `texts` | 0.7: your words: the limit lines, and the loading and error states. |
 | `identity` | 0.7: when it changes, the chat starts from nothing with a new token. |
+| `downloads` | 0.7: `false`, or the formats offered (`['xlsx', 'pdf']`), narrowing what the embed app allows (its switch **Let people download the chat's results (Excel and PDF)**, off by default). It never widens it. |
 
 Customers' apps see no SQL and no Save to dashboard on the canvas; a chat for
 people of your own company offers *Add to dashboard* there where the embed app
@@ -758,6 +759,7 @@ goes in an address.
 | `dock-side`, `dock-width`, `dock-top` | A dock's edge, width (`460` or `460px`), and what it sits under: px, or a CSS selector of your top bar (`dock-top="#app-bar"`). |
 | `dock-push` | A CSS selector of the element to make room in while the dock is open (as `dockPush`). |
 | `launcher` | `launcher="false"`: your page draws its own launcher, and owns the opening: hidden in any view while not `open`, a Close in every view, the Esc rule (0.7). |
+| `downloads` | 0.7: `downloads="none"`, or the formats offered (`downloads="pdf"`, `downloads="xlsx pdf"` or `"xlsx,pdf"`), as the React prop. |
 | `open-view`, `close-on-escape`, `texts`, `identity` | 0.7: as the React props (`texts` as JSON, or the `texts` property; `close-on-escape="false"` turns the Esc rule off). A token route that refuses answers with a JSON `message` or a short `text/plain` sentence: the chat shows it. |
 | `follows` | The id of a `<datasquares-embed>` on the page: the menu item it shows and the filters the person sets become the chat's context. |
 | `chat-title`, `greeting`, `placeholder` | The chat's heading, what it says first, the question field's placeholder (`title` is HTML's own tooltip attribute, so the heading is `chat-title`). |
