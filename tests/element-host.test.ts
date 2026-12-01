@@ -77,18 +77,22 @@ describe('<datasquares-chat> with the page\'s own launcher', () => {
     expect(el.open).toBe(false)
   })
 
-  it('close-on-escape="false" turns the rule off; a page of 0.6 (our launcher) hears nothing new', () => {
+  it('close-on-escape="false" turns the rule off; 0.8: a page with our launcher gets a Close in every view', () => {
     const el = chat({ ...HOST, 'close-on-escape': 'false' })
     el.setOpen(true)
     const sim = simulateChat(frameOf(el)!)
     sim.ready()
     expect(sim.mode).not.toHaveProperty('escape')
     document.body.replaceChildren()
+    // 0.8: our launcher gets a Close in every view too (no Esc rule); Close in full screen closes to the launcher.
     const old = chat({ view: 'fullscreen', views: 'side fullscreen' })
     const s2 = simulateChat(frameOf(old)!)
     s2.ready()
-    expect(s2.mode).not.toHaveProperty('closable')
+    expect(s2.mode).toMatchObject({ mode: 'fullscreen', closable: true })
     expect(s2.mode).not.toHaveProperty('escape')
+    s2.requestMode('minimized')
+    expect(old.mode).toBe('docked')
+    expect(old.open).toBe(false)
   })
 
   it('the token route\'s own sentence, Try again, and a Close that works although the frame never started', async () => {

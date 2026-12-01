@@ -50,7 +50,7 @@ describe('<datasquares-chat> docked', () => {
     expect(document.body.style.overflow).toBe('')
     const sim = simulateChat(frameOf(el)!)
     sim.ready()
-    expect(sim.mode).toEqual({ type: 'ds:set-mode', version: 1, mode: 'panel', place: 'docked' })
+    expect(sim.mode).toEqual({ type: 'ds:set-mode', version: 1, mode: 'panel', place: 'docked', closable: true })
   })
 
   it('dock-top names the bar to sit under, and follows its bottom edge', () => {
@@ -99,7 +99,7 @@ describe('<datasquares-chat> docked', () => {
     sim.ready()
     sim.requestMode('fullscreen')
     expect(el.mode).toBe('fullscreen')
-    expect(sim.mode).toEqual({ type: 'ds:set-mode', version: 1, mode: 'fullscreen', exitTo: 'panel', exitPlace: 'docked' })
+    expect(sim.mode).toEqual({ type: 'ds:set-mode', version: 1, mode: 'fullscreen', exitTo: 'panel', exitPlace: 'docked', closable: true })
     sim.requestMode('panel')
     expect(el.mode).toBe('docked')
   })
@@ -117,7 +117,7 @@ describe('<datasquares-chat> views', () => {
     const before = frameOf(el)!
     const sim = simulateChat(before)
     sim.ready()
-    expect(sim.mode).toEqual({ type: 'ds:set-mode', version: 1, mode: 'panel', place: 'docked', views: ['side', 'fullscreen', 'split'] })
+    expect(sim.mode).toEqual({ type: 'ds:set-mode', version: 1, mode: 'panel', place: 'docked', views: ['side', 'fullscreen', 'split'], closable: true })
     sim.requestView('split')
     // 0.8: split is docked, about twice the side panel's width; the page beside it stays usable.
     expect(el.mode).toBe('docked')
@@ -127,7 +127,7 @@ describe('<datasquares-chat> views', () => {
     expect(viewed).toEqual([{ view: 'split' }])
     expect(moded).toEqual([])
     expect(laid).toEqual([{ layout: 'split' }])
-    expect(sim.mode).toEqual({ type: 'ds:set-mode', version: 1, mode: 'panel', place: 'docked', layout: 'split', views: ['side', 'fullscreen', 'split'] })
+    expect(sim.mode).toEqual({ type: 'ds:set-mode', version: 1, mode: 'panel', place: 'docked', layout: 'split', views: ['side', 'fullscreen', 'split'], closable: true })
     expect(document.body.style.overflow).toBe('')
     // Full screen, then Esc: back to the view it came from (the split).
     sim.requestView('fullscreen')
@@ -144,7 +144,7 @@ describe('<datasquares-chat> views', () => {
     expect(el.mode).toBe('fullscreen')
     const sim = simulateChat(frameOf(el)!)
     sim.ready()
-    expect(sim.mode).toEqual({ type: 'ds:set-mode', version: 1, mode: 'fullscreen', exitTo: 'panel', exitPlace: 'docked', views: ['side', 'fullscreen'] })
+    expect(sim.mode).toEqual({ type: 'ds:set-mode', version: 1, mode: 'fullscreen', exitTo: 'panel', exitPlace: 'docked', views: ['side', 'fullscreen'], closable: true })
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     expect(el.view).toBe('side')
     expect(el.open).toBe(true)

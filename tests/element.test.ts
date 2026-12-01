@@ -63,7 +63,7 @@ describe('<datasquares-chat>', () => {
     expect(sim.commands).toEqual([])
     await expect(sim.requestToken()).resolves.toBe('signed.person.token')
     expect(fetchMock).toHaveBeenCalledWith('/analytics-token', expect.objectContaining({ credentials: 'same-origin' }))
-    expect(sim.commands).toContainEqual({ type: 'ds:set-mode', version: 1, mode: 'panel' })
+    expect(sim.commands).toContainEqual({ type: 'ds:set-mode', version: 1, mode: 'panel', closable: true })
   })
 
   it('takes a token as JSON too, or from a getToken function', async () => {
@@ -92,7 +92,7 @@ describe('<datasquares-chat>', () => {
     sim.requestMode('fullscreen')
     expect(el.mode).toBe('fullscreen')
     expect(document.body.style.overflow).toBe('hidden')
-    expect(sim.commands).toContainEqual({ type: 'ds:set-mode', version: 1, mode: 'fullscreen', exitTo: 'panel' })
+    expect(sim.commands).toContainEqual({ type: 'ds:set-mode', version: 1, mode: 'fullscreen', exitTo: 'panel', closable: true })
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     expect(el.mode).toBe('panel')
     expect(document.body.style.overflow).toBe('')

@@ -132,13 +132,19 @@ describe('your page owns the opening: a Close and open={false} in every view', (
     expect(document.body.style.overflow).toBe('')
   })
 
-  it('a host of 0.6 (our launcher) is told nothing new, and its open does not hide full screen', () => {
-    render(<DataSquaresChat baseUrl={BASE} getToken={getToken} defaultView="fullscreen" views={['side', 'fullscreen']} />)
+  it('0.8: a host with our launcher gets a Close in every view too (no Esc rule); Close in full screen closes to the launcher', () => {
+    const onOpenChange = vi.fn()
+    render(<DataSquaresChat baseUrl={BASE} getToken={getToken} defaultView="fullscreen" views={['side', 'fullscreen']} onOpenChange={onOpenChange} />)
     const chat = simulateChat(frame())
     chat.ready()
-    expect(chat.mode).not.toHaveProperty('closable')
+    expect(chat.mode).toMatchObject({ mode: 'fullscreen', closable: true })
     expect(chat.mode).not.toHaveProperty('escape')
     expect(hidden()).toBe(false)
+    chat.requestMode('minimized')
+    expect(onOpenChange).toHaveBeenLastCalledWith(false)
+    expect(box().getAttribute('data-ds-chat-mode')).toBe('docked')
+    expect(hidden()).toBe(true)
+    expect(screen.getByRole('button', { name: /Ask AI/ })).toBeTruthy()
   })
 
   it('focus goes back to your button when the chat closes from split', () => {

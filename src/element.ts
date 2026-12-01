@@ -815,6 +815,13 @@ export class DataSquaresChatElement extends FrameElement {
         if (msg.mode === 'minimized') {
           // Minimize or Close: a panel or a dock folds; with the page's own launcher, any view closes.
           if (this.canClose()) this.open = false
+          else if (this.mode === 'fullscreen') {
+            // 0.8: Close in every view: with our launcher, full screen closes to the launcher (back to the place it
+            // came from, folded); entered from an inline box, it goes back to the box.
+            const back = this.backTo
+            this.goTo(back)
+            if (back.mode === 'panel' || back.mode === 'docked') this.open = false
+          }
         } else if (msg.mode === 'fullscreen') {
           // The chat's own Full screen: a page that names views allows it only with `fullscreen` among them.
           if (fullScreenAllowed(this.views)) this.goTo({ mode: 'fullscreen', layout: this.layout })
@@ -930,7 +937,8 @@ export class DataSquaresChatElement extends FrameElement {
 
     // The chat draws the controls of its place, layout and views; a new page hears it (and the context) again, as the
     // channel waits.
-    const command = setModeCommand(mode, this.layout, this.backTo, this.views, { closable: this.hostOwns(), escapeCloses: this.escapeCloses() })
+    // 0.8: a Close in every view, whoever draws the launcher.
+    const command = setModeCommand(mode, this.layout, this.backTo, this.views, { closable: true, escapeCloses: this.escapeCloses() })
     const key = JSON.stringify(command)
     // Lines taken away reach the chat too (an empty list, once lines were sent).
     const texts = setTextsCommand(this.texts, this.textsLines)
@@ -987,7 +995,7 @@ export class DataSquaresChatElement extends FrameElement {
   reload(): void {
     super.reload()
     if (!this.iframe) return
-    this.post(setModeCommand(this.mode, this.layout, this.backTo, this.views, { closable: this.hostOwns(), escapeCloses: this.escapeCloses() }))
+    this.post(setModeCommand(this.mode, this.layout, this.backTo, this.views, { closable: true, escapeCloses: this.escapeCloses() }))
     const texts = setTextsCommand(this.texts, this.textsLines)
     if (texts) this.post(texts)
     if (this.ctx !== undefined) this.post({ type: 'ds:set-context', version: EMBED_PROTOCOL_VERSION, context: this.ctx })

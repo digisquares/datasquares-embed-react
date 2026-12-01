@@ -532,7 +532,9 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
   const placeBefore = useRef(mode)
   const shownBefore = useRef(true)
   const folding = (m: ChatMode) => m === 'panel' || m === 'docked'
-  const moving = folding(mode) && !folding(placeBefore.current) && shownBefore.current && !rawOpen
+  // 0.8: Close from full screen with our launcher folds back to the place it came from: closed, not kept showing.
+  const closing = useRef(false)
+  const moving = !closing.current && folding(mode) && !folding(placeBefore.current) && shownBefore.current && !rawOpen
   const open = rawOpen || moving
   const folds = folding(mode)
   const views = props.views === undefined ? undefined : chatViewsOf(props.views)
@@ -587,9 +589,13 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
     const wasShown = shownBefore.current
     placeBefore.current = mode
     shownBefore.current = shown
+    if (closing.current) return
     if (folding(mode) && !folding(was) && wasShown && !rawOpen) changeOpen(true)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- on a change of place or of showing only
   }, [mode, shown])
+  useEffect(() => {
+    closing.current = false
+  })
 
   // An opening: the view it starts in (`openView`), and the view it was opened in (where Esc closes the chat).
   const [openedView, setOpenedView] = useState<ChatView | null>(null)
@@ -679,6 +685,16 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
         if (msg.mode === 'minimized') {
           // Minimize or Close: a panel or a dock folds; with your own launcher, any view closes.
           if (hostRef.current.canClose) changeOpen(false)
+          else if (now.mode === 'fullscreen') {
+            // 0.8: Close in every view: with our launcher, full screen closes to the launcher (back to the place it
+            // came from, folded); entered from an inline box, it goes back to the box.
+            const back = beforeRef.current
+            if (folding(back.mode)) {
+              closing.current = true
+              goToRef.current(back)
+              changeOpen(false)
+            } else goToRef.current(back)
+          }
         } else if (msg.mode === 'fullscreen') {
           // The chat's own Full screen: a host that names views allows it only with `fullscreen` among them.
           if (fullScreenAllowed(viewsRef.current)) goToRef.current({ mode: 'fullscreen', layout: now.layout })
@@ -717,7 +733,8 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
 
   // The chat draws the controls of the place it is shown in, its layout and the views allowed (a new page in the frame
   // hears it again).
-  const setModeKey = JSON.stringify(setModeCommand(mode, layout, before, views, { closable: hostOwns, escapeCloses }))
+  // 0.8: a Close in every view, whoever draws the launcher (the chat's own Close folds or closes it).
+  const setModeKey = JSON.stringify(setModeCommand(mode, layout, before, views, { closable: true, escapeCloses }))
   useEffect(() => {
     post(JSON.parse(setModeKey) as EmbedInMessage)
   }, [post, setModeKey, src, reloadKey])
