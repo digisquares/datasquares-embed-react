@@ -43,6 +43,7 @@ import {
 } from './protocol.js'
 import { buildChatUrl, buildEmbedUrl, buildSessionEmbedUrl, embedOrigin, type EmbedFont, type EmbedMenuLayout } from './urls.js'
 import { DEFAULT_LOAD_TIMEOUT_MS, FrameChannel, type EmbedError, type EmbedStatus } from './frame-channel.js'
+import { DEFAULT_TEXTS, boundedTexts, errorText, keyboardIsOurs, setTextsCommand, textsOf, type ChatTexts } from './chat-host.js'
 import {
   DEFAULT_DOCK_WIDTH,
   dockStyle,
@@ -64,6 +65,7 @@ import {
 export type { ChatChart, ChatColumnFormat, ChatContext, ChatCreditsLow, ChatDateGrain, ChatLayout, ChatMode, ChatTable, ChatView, EmbedFilter, EmbedMenuItem, EmbedState } from './protocol.js'
 export type { EmbedError, EmbedStatus } from './frame-channel.js'
 export type { ChatDock } from './chat-views.js'
+export type { ChatTexts } from './chat-host.js'
 
 /** A base to extend where custom elements exist; a stand-in class elsewhere, so importing on a server never throws. */
 const ElementBase: typeof HTMLElement = typeof HTMLElement === 'undefined' ? (class {} as unknown as typeof HTMLElement) : HTMLElement
@@ -71,7 +73,22 @@ const ElementBase: typeof HTMLElement = typeof HTMLElement === 'undefined' ? (cl
 /** The person's token from your server: `GET token-url` (with cookies), its body the token, as text or `{ "token": "…" }`. */
 async function tokenFrom(url: string): Promise<string> {
   const res = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'text/plain, application/json' } })
-  if (!res.ok) throw new Error(`token-url answered ${res.status}`)
+  if (!res.ok) {
+    // 0.7: the route's own sentence for the person (a JSON `message`, or a short plain text), shown by the chat; else a
+    // TypeError, which the chat does not show.
+    const body = (await res.text().catch(() => '')).trim()
+    const type = res.headers.get('content-type') ?? ''
+    let sentence: unknown = null
+    if (type.includes('json')) {
+      try {
+        sentence = (JSON.parse(body) as { message?: unknown }).message
+      } catch {
+        sentence = null
+      }
+    } else if (type.includes('text/plain')) sentence = body
+    if (typeof sentence === 'string' && sentence.trim() && sentence.trim().length <= 300) throw new Error(sentence.trim())
+    throw new TypeError(`token-url answered ${res.status}`)
+  }
   const text = (await res.text()).trim()
   if (text.startsWith('{')) {
     const token = (JSON.parse(text) as { token?: unknown }).token
@@ -175,7 +192,10 @@ abstract class FrameElement extends ElementBase {
         name: this.elementName,
         onMessage,
         onError: (error) => this.emit('ds-error', error),
-        onStatusChange: (status) => this.emit('ds-status-change', { status }),
+        onStatusChange: (status) => {
+          this.emit('ds-status-change', { status })
+          this.statusChanged()
+        },
       })
       // What was sent before the channel: it waits in the channel's queue until the frame listens.
       const held = this.pending
@@ -224,6 +244,9 @@ abstract class FrameElement extends ElementBase {
   }
 
   protected abstract defaultFrameTitle(): string
+
+  /** After each status change (the chat draws its loading and error states). */
+  protected statusChanged(): void {}
 
   disconnectedCallback(): void {
     this.channel?.dispose()
@@ -304,6 +327,10 @@ export class DataSquaresChatElement extends FrameElement {
     'dock-width',
     'dock-top',
     'dock-push',
+    'open-view',
+    'close-on-escape',
+    'texts',
+    'identity',
     'position',
     'panel-width',
     'panel-height',
@@ -338,8 +365,17 @@ export class DataSquaresChatElement extends FrameElement {
   private unfollow: (() => void) | null = null
   private dockTopPx = 0
   private dockWatch: { key: string; stop: () => void } | null = null
+  /** The view the chat was last opened in: Esc closes it there. */
+  private openedView: ChatView | null = null
+  private ownTexts: ChatTexts | null = null
+  private sentTexts = ''
+  private stateBox: HTMLDivElement | null = null
   private readonly onKey = (e: KeyboardEvent) => {
-    if (e.key === 'Escape' && this.mode === 'fullscreen') this.goTo(this.backTo)
+    if (e.key !== 'Escape' || e.defaultPrevented || !this.shownNow() || this.mode === 'inline') return
+    if (this.mode === 'fullscreen') {
+      if (this.escapeCloses()) this.open = false
+      else this.goTo(this.backTo)
+    } else if (this.escapeCloses() && keyboardIsOurs(this)) this.open = false
   }
   private readonly onNarrow = () => this.draw()
 
@@ -416,6 +452,15 @@ export class DataSquaresChatElement extends FrameElement {
     this.toggleAttribute('standalone', Boolean(next))
   }
 
+  /** 0.7: your words (the limit lines, the loading and error states); the `texts` attribute takes them as JSON. */
+  get texts(): ChatTexts {
+    return this.ownTexts ?? textsOf(this.getAttribute('texts'))
+  }
+  set texts(next: ChatTexts) {
+    this.ownTexts = boundedTexts(next)
+    this.draw()
+  }
+
   /** What the person is looking at; each question carries it (null clears it). */
   get context(): ChatContext | null {
     return this.ctx ?? null
@@ -429,7 +474,7 @@ export class DataSquaresChatElement extends FrameElement {
   }
 
   connectedCallback(): void {
-    this.upgradeProperties(['getToken', 'context', 'mode', 'layout', 'view', 'views', 'open', 'standalone'])
+    this.upgradeProperties(['getToken', 'context', 'mode', 'layout', 'view', 'views', 'open', 'standalone', 'texts'])
     if (typeof window.matchMedia === 'function') {
       this.narrow = window.matchMedia('(max-width: 640px)')
       this.narrow.addEventListener?.('change', this.onNarrow)
@@ -444,6 +489,8 @@ export class DataSquaresChatElement extends FrameElement {
     const mode = this.mode
     this.backTo = mode === 'fullscreen' ? { mode: startedFullScreenBack(undefined, this.views), layout: 'conversation' } : { mode, layout: this.layout }
     this.wasOpen = this.open
+    // Open from the start: an opening (its view, and where Esc closes it).
+    if (this.open) this.opened()
     this.follow()
     this.draw()
   }
@@ -477,13 +524,19 @@ export class DataSquaresChatElement extends FrameElement {
     // By the places in effect: no attribute, or a value it does not know, is a panel.
     const placeIn = (m: string | null) => (m && CHAT_MODES.has(m) ? m : 'panel')
     const folding = (m: string) => m === 'panel' || m === 'docked'
-    if (name === 'mode' && folding(placeIn(after)) && !folding(placeIn(before)) && !this.open) {
+    if (name === 'mode' && folding(placeIn(after)) && !folding(placeIn(before)) && !this.open && (placeIn(before) === 'inline' || !this.hostOwns())) {
       this.applying = true
       this.open = true
       this.applying = false
     }
     if ((name === 'mode' || name === 'layout') && this.hasAttribute('view')) this.syncView()
     if (name === 'follows') this.follow()
+    if (name === 'identity') {
+      // Another person, or another sign-in: the chat starts from nothing, with a new token.
+      this.reload()
+      return
+    }
+    if (name === 'open' && after !== null && before === null) this.opened()
     this.draw()
   }
 
@@ -494,7 +547,7 @@ export class DataSquaresChatElement extends FrameElement {
     const q = String(question ?? '').trim()
     if (!q) return
     if (q.length > MAX_CHAT_QUESTION_CHARS) console.warn(`[datasquares-chat] ask(): a question is at most ${MAX_CHAT_QUESTION_CHARS} characters; the chat ignores a longer one.`)
-    if (this.folds()) this.setOpen(true)
+    if (this.canClose()) this.setOpen(true)
     this.post({ type: 'ds:ask', version: EMBED_PROTOCOL_VERSION, question: q })
   }
 
@@ -530,6 +583,36 @@ export class DataSquaresChatElement extends FrameElement {
   }
 
   // ── Inside ──
+
+  /** The page owns the opening: it draws its own launcher (`launcher="false"`). */
+  private hostOwns(): boolean {
+    return this.getAttribute('launcher') === 'false'
+  }
+
+  /** It can be closed: a panel or a dock, or any view but inline when the page owns the opening. */
+  private canClose(): boolean {
+    return this.folds() || (this.hostOwns() && this.mode !== 'inline')
+  }
+
+  /** Shown: an inline box always; a panel or a dock while open; any view while open when the page owns the opening. */
+  private shownNow(): boolean {
+    return this.mode === 'inline' || (!this.folds() && !this.hostOwns()) || this.open
+  }
+
+  /** Esc closes it: in a panel or the dock, and in the view it was opened in (`close-on-escape`, on when the page owns the opening). */
+  private escapeCloses(): boolean {
+    const attr = this.getAttribute('close-on-escape')
+    const on = attr === null ? this.hostOwns() : attr !== 'false'
+    const view = chatViewOf(this.mode, this.layout)
+    return on && this.mode !== 'inline' && (this.folds() || (this.hostOwns() && view !== null && view === this.openedView))
+  }
+
+  /** An opening: the view it starts in (`open-view`), and the view it was opened in. */
+  private opened(): void {
+    const start = this.getAttribute('open-view')
+    if (isChatView(start)) this.goTo(CHAT_VIEWS[start], false)
+    this.openedView = isChatView(start) ? start : chatViewOf(this.mode, this.layout)
+  }
 
   private folds(): boolean {
     return this.mode === 'panel' || this.mode === 'docked'
@@ -584,7 +667,7 @@ export class DataSquaresChatElement extends FrameElement {
     this.applying = true
     try {
       // A chat that shows keeps showing in a panel or a dock; a folded one stays folded.
-      if (openFolds && (next.mode === 'panel' || next.mode === 'docked') && !this.open && was.mode !== 'panel' && was.mode !== 'docked') this.open = true
+      if (openFolds && (next.mode === 'panel' || next.mode === 'docked') && !this.open && was.mode !== 'panel' && was.mode !== 'docked' && (was.mode === 'inline' || !this.hostOwns())) this.open = true
       if (was.mode !== next.mode) this.mode = next.mode
       if (was.layout !== next.layout) this.layout = next.layout
       if (this.hasAttribute('view')) this.syncView()
@@ -652,7 +735,8 @@ export class DataSquaresChatElement extends FrameElement {
         break
       case 'ds:mode-request':
         if (msg.mode === 'minimized') {
-          if (this.folds()) this.open = false
+          // Minimize or Close: a panel or a dock folds; with the page's own launcher, any view closes.
+          if (this.canClose()) this.open = false
         } else if (msg.mode === 'fullscreen') {
           // The chat's own Full screen: a page that names views allows it only with `fullscreen` among them.
           if (fullScreenAllowed(this.views)) this.goTo({ mode: 'fullscreen', layout: this.layout })
@@ -697,7 +781,7 @@ export class DataSquaresChatElement extends FrameElement {
     const mode = this.mode
     const open = this.open
     const folds = this.folds()
-    const shown = !folds || open
+    const shown = this.shownNow()
     const z = String(intOf(this.getAttribute('z-index'), 2147483000))
     const dockSide = this.dockSideNow()
     const side = mode === 'docked' ? dockSide : this.getAttribute('position') === 'bottom-left' ? 'left' : 'right'
@@ -758,7 +842,7 @@ export class DataSquaresChatElement extends FrameElement {
       else this.box.setAttribute('aria-modal', String(mode === 'fullscreen'))
       this.box.setAttribute('aria-label', this.getAttribute('frame-title') ?? this.defaultFrameTitle())
     }
-    this.lockScroll(mode === 'fullscreen')
+    this.lockScroll(mode === 'fullscreen' && shown)
 
     // The frame: loaded when the chat is first shown, and kept.
     if (shown) {
@@ -769,8 +853,14 @@ export class DataSquaresChatElement extends FrameElement {
 
     // The chat draws the controls of its place, layout and views; a new page hears it (and the context) again, as the
     // channel waits.
-    const command = setModeCommand(mode, this.layout, this.backTo, this.views)
+    const command = setModeCommand(mode, this.layout, this.backTo, this.views, { closable: this.hostOwns(), escapeCloses: this.escapeCloses() })
     const key = JSON.stringify(command)
+    const texts = setTextsCommand(this.texts)
+    const textsKey = JSON.stringify(texts)
+    if (this.iframe && texts && (this.sentTexts !== textsKey || this.src !== this.lastSrc)) {
+      this.post(texts)
+      this.sentTexts = textsKey
+    }
     if (this.iframe && (this.sentMode !== key || this.src !== this.lastSrc)) {
       this.post(command)
       if (this.ctx !== undefined && this.src !== this.lastSrc) this.post({ type: 'ds:set-context', version: EMBED_PROTOCOL_VERSION, context: this.ctx })
@@ -780,7 +870,7 @@ export class DataSquaresChatElement extends FrameElement {
 
     // Focus follows a panel or a dock: into the chat when it opens; back to the launcher when it folds, or (with the
     // page's own launcher) to the last thing of the page that had focus, however the chat got here.
-    if (folds) {
+    if (this.canClose()) {
       if (open && !this.wasOpen) this.iframe?.focus()
       if (!open && this.wasOpen) {
         if (!this.launcher.hidden) this.launcher.focus()
@@ -789,8 +879,9 @@ export class DataSquaresChatElement extends FrameElement {
         else if (this.ownerDocument.activeElement === this) this.iframe?.blur()
       }
     }
-    if (open !== this.wasOpen && folds) this.emit('ds-open-change', { open })
+    if (open !== this.wasOpen && this.canClose()) this.emit('ds-open-change', { open })
     this.wasOpen = open
+    this.drawState()
 
     // The dock's place on the page (`ds-dock-change`), and the room made for it (`dock-push`; not on a phone).
     const docked = mode === 'docked' && open
@@ -817,8 +908,71 @@ export class DataSquaresChatElement extends FrameElement {
   reload(): void {
     super.reload()
     if (!this.iframe) return
-    this.post(setModeCommand(this.mode, this.layout, this.backTo, this.views))
+    this.post(setModeCommand(this.mode, this.layout, this.backTo, this.views, { closable: this.hostOwns(), escapeCloses: this.escapeCloses() }))
+    const texts = setTextsCommand(this.texts)
+    if (texts) this.post(texts)
     if (this.ctx !== undefined) this.post({ type: 'ds:set-context', version: EMBED_PROTOCOL_VERSION, context: this.ctx })
+  }
+
+  protected statusChanged(): void {
+    this.drawState()
+  }
+
+  /** The chat's loading and error states over its frame, until it speaks (0.7). */
+  private drawState(): void {
+    if (!this.box) return
+    const status = this.iframe ? this.status : null
+    const error = this.error
+    if (status !== 'loading' && !(status === 'error' && error)) {
+      this.stateBox?.remove()
+      this.stateBox = null
+      return
+    }
+    const texts = this.texts
+    const theme = this.getAttribute('theme')
+    const dark = theme === 'dark' || (theme === 'auto' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+    const fg = dark ? '#f4f4f5' : '#18181b'
+    const muted = dark ? '#a1a1aa' : '#52525b'
+    const state = this.stateBox ?? document.createElement('div')
+    state.setAttribute('part', 'state')
+    state.style.cssText =
+      `position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;` +
+      `background:${dark ? '#18181b' : '#ffffff'};color:${fg};font:400 14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-align:center`
+    state.replaceChildren()
+    if (status === 'loading') {
+      state.setAttribute('role', 'status')
+      state.setAttribute('aria-live', 'polite')
+      state.setAttribute('data-state', 'loading')
+      const line = document.createElement('span')
+      line.style.color = muted
+      line.textContent = texts.loading ?? DEFAULT_TEXTS.loading
+      state.append(line)
+    } else if (error) {
+      state.setAttribute('role', 'alert')
+      state.removeAttribute('aria-live')
+      state.setAttribute('data-state', 'error')
+      const line = document.createElement('p')
+      line.style.cssText = 'margin:0;max-width:360px'
+      line.textContent = errorText(error, texts)
+      const row = document.createElement('div')
+      row.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;justify-content:center'
+      const button = (label: string, primary: boolean, onClick: () => void) => {
+        const b = document.createElement('button')
+        b.type = 'button'
+        b.textContent = label
+        const accent = cssColour(this.getAttribute('primary-color'), '#111827')
+        b.style.cssText =
+          'min-height:44px;min-width:44px;padding:0 16px;border-radius:8px;font:500 14px/1.2 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer;' +
+          (primary ? `border:0;background:${accent};color:${inkOn(accent)}` : `border:1px solid ${dark ? '#3f3f46' : '#d4d4d8'};background:transparent;color:${fg}`)
+        b.addEventListener('click', onClick)
+        return b
+      }
+      row.append(button(texts.tryAgain ?? DEFAULT_TEXTS.tryAgain, true, () => this.reload()))
+      if (this.canClose()) row.append(button(texts.close ?? DEFAULT_TEXTS.close, false, () => (this.open = false)))
+      state.append(line, row)
+    }
+    if (!state.isConnected) this.box.append(state)
+    this.stateBox = state
   }
 
   private lockScroll(on: boolean): void {

@@ -446,7 +446,7 @@ describe('0.6 review round', () => {
       const c = useDataSquaresChat({ defaultMode: 'docked' })
       return (
         <>
-          <button type="button" onClick={() => c.setView('split')}>
+          <button type="button" onClick={() => { c.setOpen(true); c.setView('split') }}>
             Analyst
           </button>
           <DataSquaresChat {...c.bind} baseUrl={BASE} getToken={getToken} launcher={false} views={ALL} />

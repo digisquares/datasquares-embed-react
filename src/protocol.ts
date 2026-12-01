@@ -436,6 +436,30 @@ export interface SetModeCommand {
   exitPlace?: 'docked'
   layout?: 'split'
   views?: ChatView[]
+  /**
+   * 0.7, additive: `closable`: your page owns the opening, so the chat draws a Close in every view (it asks
+   * `minimized`, which closes it). `escape: 'close'`: Esc in the chat closes it (in the dock, or in the view it was
+   * opened in); without it, Esc in full screen goes back as before.
+   */
+  closable?: true
+  escape?: 'close'
+}
+
+/** 0.7: your lines, shown by the chat beside its own sentence when a limit stops a question (300 characters each). */
+export interface ChatHostTexts {
+  /** The organization's AI credits are used up. */
+  creditsUsedUp?: string
+  /** The person's own monthly AI credits are used up. */
+  personBudgetReached?: string
+  /** An hourly limit stopped the question. */
+  rateLimited?: string
+}
+
+/** 0.7: tell the chat your lines for its limits. A chat of 0.6 ignores the command. */
+export interface SetTextsCommand {
+  type: 'ds:set-texts'
+  version: typeof EMBED_PROTOCOL_VERSION
+  texts: ChatHostTexts
 }
 
 /**
@@ -464,6 +488,7 @@ export interface SetContextCommand {
 
 export type EmbedInMessage =
   | SetContextCommand
+  | SetTextsCommand
   | SetParamsCommand
   | SetPageCommand
   | RefreshCommand

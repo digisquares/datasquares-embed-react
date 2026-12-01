@@ -31,6 +31,9 @@ export interface EmbedError {
   cause?: unknown
 }
 
+/** The package's own complaint about what `getToken` gave (not a token): never shown to the person. */
+export class TokenShapeError extends TypeError {}
+
 /** The error a `ds:error` is: its kind, and its code when well-formed. */
 export function embedErrorOf(msg: { kind: EmbedErrorKind; code?: unknown }): EmbedError {
   const code = boundedErrorCode(msg.code)
@@ -181,7 +184,7 @@ export class FrameChannel {
     void asked.then((signed) => {
       if (this.disposed) return
       if (typeof signed !== 'string' || signed.length === 0 || signed.length > MAX_EMBED_TOKEN_CHARS) {
-        fail(new TypeError(`The token must be a signed token (1 to ${MAX_EMBED_TOKEN_CHARS} characters).`))
+        fail(new TokenShapeError(`The token must be a signed token (1 to ${MAX_EMBED_TOKEN_CHARS} characters).`))
         return
       }
       // Exact origin: a frame navigated off DataSquares never receives the person's token.

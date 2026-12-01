@@ -273,6 +273,7 @@ describe('<datasquares-chat> 0.6 review round', () => {
     document.body.append(own)
     own.focus()
     const el = chat({ mode: 'docked', launcher: 'false', views: 'side fullscreen split' })
+    el.setOpen(true)
     el.setView('split')
     const sim = simulateChat(frameOf(el)!)
     sim.ready()

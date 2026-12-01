@@ -15,7 +15,13 @@ export interface ChatPlaceBefore {
 }
 
 /** The `ds:set-mode` that tells the chat its place, layout, way back from full screen and the views allowed. */
-export function setModeCommand(mode: ChatMode, layout: ChatLayout, before: ChatPlaceBefore, views: readonly ChatView[] | undefined): SetModeCommand {
+export function setModeCommand(
+  mode: ChatMode,
+  layout: ChatLayout,
+  before: ChatPlaceBefore,
+  views: readonly ChatView[] | undefined,
+  host: { closable?: boolean; escapeCloses?: boolean } = {},
+): SetModeCommand {
   const wire = mode === 'docked' ? 'panel' : mode
   return {
     type: 'ds:set-mode',
@@ -26,6 +32,8 @@ export function setModeCommand(mode: ChatMode, layout: ChatLayout, before: ChatP
     ...(mode === 'fullscreen' && before.mode === 'docked' ? { exitPlace: 'docked' as const } : {}),
     ...(layout === 'split' ? { layout: 'split' as const } : {}),
     ...(views ? { views: [...views] } : {}),
+    ...(host.closable && mode !== 'inline' ? { closable: true as const } : {}),
+    ...(host.escapeCloses ? { escape: 'close' as const } : {}),
   }
 }
 

@@ -1,0 +1,91 @@
+'use client'
+/**
+ * The chat's own loading and error states (0.7), drawn over its frame until the chat speaks: "Opening Ask AI…", or
+ * what went wrong with Try again and, where the chat can be closed, Close (which works although the frame never
+ * started). Your `loadingFallback` / `errorFallback` replace them; `null` shows nothing.
+ */
+import { useEffect, useState } from 'react'
+import { DEFAULT_TEXTS, type ChatTexts } from './chat-host.js'
+
+const FONT = '400 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
+
+function useReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(false)
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return
+    const mql = window.matchMedia('(prefers-reduced-motion: reduce)')
+    setReduced(mql.matches)
+  }, [])
+  return reduced
+}
+
+export interface ChatStateProps {
+  kind: 'loading' | 'error'
+  /** The error's words (an error state). */
+  text?: string
+  texts: ChatTexts
+  dark: boolean
+  /** Try again's colour and its label's (the launcher's). */
+  accent: string
+  accentInk: string
+  onRetry?: () => void
+  onClose?: () => void
+}
+
+export function ChatState({ kind, text, texts, dark, accent, accentInk, onRetry, onClose }: ChatStateProps) {
+  const reduced = useReducedMotion()
+  const fg = dark ? '#f4f4f5' : '#18181b'
+  const muted = dark ? '#a1a1aa' : '#52525b'
+  const box = {
+    position: 'absolute' as const,
+    inset: 0,
+    display: 'flex',
+    flexDirection: 'column' as const,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 16,
+    padding: 24,
+    background: dark ? '#18181b' : '#ffffff',
+    color: fg,
+    font: FONT,
+    textAlign: 'center' as const,
+  }
+  if (kind === 'loading') {
+    return (
+      <div style={box} role="status" aria-live="polite" data-ds-chat-state="loading">
+        <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" fill="none" stroke={muted} strokeOpacity="0.3" strokeWidth="2.5" />
+          <path d="M12 3a9 9 0 0 1 9 9" fill="none" stroke={muted} strokeWidth="2.5" strokeLinecap="round">
+            {!reduced && <animateTransform attributeName="transform" type="rotate" from="0 12 12" to="360 12 12" dur="0.9s" repeatCount="indefinite" />}
+          </path>
+        </svg>
+        <span style={{ color: muted }}>{texts.loading ?? DEFAULT_TEXTS.loading}</span>
+      </div>
+    )
+  }
+  const button = {
+    minHeight: 44,
+    minWidth: 44,
+    padding: '0 16px',
+    borderRadius: 8,
+    font: '500 14px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+    cursor: 'pointer',
+  }
+  return (
+    <div style={box} role="alert" data-ds-chat-state="error">
+      <p style={{ margin: 0, maxWidth: 360 }}>{text}</p>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+        {onRetry && (
+          <button type="button" onClick={onRetry} style={{ ...button, border: 0, background: accent, color: accentInk }}>
+            {texts.tryAgain ?? DEFAULT_TEXTS.tryAgain}
+          </button>
+        )}
+        {onClose && (
+          <button type="button" onClick={onClose} style={{ ...button, border: `1px solid ${dark ? '#3f3f46' : '#d4d4d8'}`, background: 'transparent', color: fg }}>
+            {texts.close ?? DEFAULT_TEXTS.close}
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}

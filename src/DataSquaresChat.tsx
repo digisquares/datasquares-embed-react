@@ -22,6 +22,12 @@
  * (docked), `fullscreen` and `split` (full screen, split). `views` lists those the person may pick in the chat's
  * heading (one switch); `view` / `defaultView`, `onViewChange` and `setView()` are yours.
  *
+ * ── Your page owns the opening (0.7) ────────────────────────────────────
+ * With your own launcher (`launcher={false}` with `open` or `onOpenChange`), the chat is hidden in any view while it is
+ * not open, has a Close in every view, and Esc closes it in the dock and in the view it was opened in
+ * (`closeOnEscape`). `openView` names the view every opening starts in. `texts` are your words: the loading and error
+ * states the chat draws itself, and your line beside a limit. `identity` changing starts the chat from nothing.
+ *
  * `mode`, `layout`, `view` and `open` may be controlled (with `onModeChange` / `onLayoutChange` / `onViewChange` /
  * `onOpenChange`, which hear the person's own switches in the chat), or left to the component (`defaultMode`,
  * `defaultLayout`, `defaultView`, `defaultOpen`). A `view` wins over `mode` and `layout`.
@@ -69,6 +75,8 @@ import {
 } from './protocol.js'
 import { buildChatUrl, embedOrigin as originOf, type EmbedFont } from './urls.js'
 import { DEV, isInsecureRemote, warnOnce } from './dev.js'
+import { boundedTexts, errorText, keyboardIsOurs, setTextsCommand, type ChatTexts } from './chat-host.js'
+import { ChatState } from './ChatState.js'
 import { DEFAULT_LOAD_TIMEOUT_MS, useFrameBridge, type EmbedError, type EmbedStatus } from './frame-bridge.js'
 import {
   DEFAULT_DOCK_WIDTH,
@@ -89,6 +97,7 @@ import {
 } from './chat-views.js'
 
 export type { ChatDock } from './chat-views.js'
+export type { ChatTexts } from './chat-host.js'
 export type { ChatChart, ChatColumnFormat, ChatContext, ChatCreditsLow, ChatDateGrain, ChatFeedbackReason, ChatLayout, ChatMode, ChatTable, ChatView, ChatVisualSource } from './protocol.js'
 
 /** What a docked chat sits under: the top bar's height in px, a CSS selector of it, the element, or a ref to it. */
@@ -210,8 +219,31 @@ export interface DataSquaresChatProps {
   /** `panel` and `docked`: open it at first (default false: the launcher shows). */
   defaultOpen?: boolean
   onOpenChange?: (open: boolean) => void
-  /** 0.6: `panel` and `docked`: show our launcher while the chat is folded (default true). False: draw your own. */
+  /**
+   * 0.6: `panel` and `docked`: show our launcher while the chat is folded (default true). False: draw your own. 0.7: with
+   * `open` or `onOpenChange` too, your page owns the opening: the chat is hidden in any view while not open, and has a
+   * Close in every view.
+   */
   launcher?: boolean
+  /**
+   * 0.7: the view every opening starts in (`open` going from false to true, `setOpen(true)`, our launcher), and the
+   * first one if the chat starts open. In between, the person's switches stand. Without it, a chat opens where it was.
+   */
+  openView?: ChatView
+  /**
+   * 0.7: Esc closes the chat: in a panel or the dock, when the keyboard is in the chat or nowhere on your page (never in
+   * one of your fields), and in the view it was opened in; in another view over the window, Esc goes back as before.
+   * Default: on when your page owns the opening (`launcher={false}` with `open` or `onOpenChange`).
+   */
+  closeOnEscape?: boolean
+  /**
+   * 0.7: your words. `creditsUsedUp`, `personBudgetReached` and `rateLimited` are shown by the chat beside its own
+   * sentence when a limit stops a question; `loading`, `error`, `timeout`, `forbidden`, `expired`, `tryAgain` and
+   * `close` are its loading and error states. 300 characters each.
+   */
+  texts?: ChatTexts
+  /** 0.7: who the chat is for (any text, such as the signed-in person's id): when it changes, the chat starts from nothing with a new token. */
+  identity?: string
   /** 0.6: `docked`: the edge it docks to (default: `position`'s side, else right). */
   dockSide?: 'left' | 'right'
   /** 0.6: `docked`: its width in px (default 420; never more than the window, all of it on a phone). */
@@ -275,9 +307,13 @@ export interface DataSquaresChatProps {
   zIndex?: number
   /** How long after the frame loads the chat may stay silent before `onError` hears `timeout` (default 15000; 0: off). */
   loadTimeoutMs?: number
-  /** Shown over the frame while the chat loads. */
+  /** Shown over the frame while the chat loads (0.7: default the chat's own "Opening Ask AI…"; null: nothing). */
   loadingFallback?: ReactNode
-  /** Shown over the frame when the chat fails; a function receives the error and `retry`. */
+  /**
+   * Shown over the frame when the chat fails; a function receives the error and `retry`. 0.7: default the chat's own
+   * state, with the sentence your getToken threw (an Error's message), Try again and, where it can close, Close; null:
+   * nothing.
+   */
   errorFallback?: ReactNode | ((error: EmbedError, retry: () => void) => ReactNode)
   /** On the box that holds the frame (every mode). */
   className?: string
@@ -337,7 +373,7 @@ function dockTarget(top: ChatDockTop | undefined): DockTopSource {
 }
 
 /** Commands of these kinds replace a waiting one of the same kind. */
-const LAST_WINS: ReadonlySet<EmbedInMessage['type']> = new Set(['ds:set-mode', 'ds:open-conversation', 'ds:new-conversation', 'ds:set-context'])
+const LAST_WINS: ReadonlySet<EmbedInMessage['type']> = new Set(['ds:set-mode', 'ds:open-conversation', 'ds:new-conversation', 'ds:set-context', 'ds:set-texts'])
 
 /** A context within the chat's bounds: what is past them is left out (and, in development, said). */
 function boundedContext(c: ChatContext | null, warn: (text: string) => void): ChatContext | null {
@@ -436,21 +472,33 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
   const [ownOpen, setOwnOpen] = useState(defaultOpen)
   const preset = props.view && isChatView(props.view) ? CHAT_VIEWS[props.view] : null
   if (DEV && preset && (props.mode !== undefined || props.layout !== undefined)) warnOnce(warned, 'view-mode', '`view` wins over `mode` and `layout`: pass one or the other.', 'DataSquaresChat')
-  const mode = preset?.mode ?? props.mode ?? ownMode
-  const layout = preset?.layout ?? props.layout ?? ownLayout
+  // 0.7: your page owns the opening when it draws its own launcher and says whether the chat is open.
+  const hostOwns = props.launcher === false && (props.open !== undefined || props.onOpenChange !== undefined)
+  const rawOpen = props.open ?? ownOpen
+  // `openView`: an opening starts there, in the same update as the opening (your view or mode hears it after).
+  const openView = props.openView && isChatView(props.openView) ? props.openView : null
+  const lastOpen = useRef(false)
+  const opening = rawOpen && !lastOpen.current
+  const openPreset = opening && openView ? CHAT_VIEWS[openView] : null
+  const hostMode = preset?.mode ?? props.mode ?? ownMode
+  const hostLayout = preset?.layout ?? props.layout ?? ownLayout
+  const mode = openPreset?.mode ?? hostMode
+  const layout = openPreset?.layout ?? hostLayout
   // A chat that shows keeps showing when it moves to a panel or a dock: open in the same update as the move (the
-  // last place drawn was not one that folds), and the host hears it below.
+  // last place drawn was not one that folds, and the chat was showing), and the host hears it below.
   const placeBefore = useRef(mode)
-  const moving = (mode === 'panel' || mode === 'docked') && placeBefore.current !== 'panel' && placeBefore.current !== 'docked'
-  const open = (props.open ?? ownOpen) || moving
-  const folds = mode === 'panel' || mode === 'docked'
+  const shownBefore = useRef(true)
+  const folding = (m: ChatMode) => m === 'panel' || m === 'docked'
+  const moving = folding(mode) && !folding(placeBefore.current) && shownBefore.current && !rawOpen
+  const open = rawOpen || moving
+  const folds = folding(mode)
   const views = props.views === undefined ? undefined : chatViewsOf(props.views)
   const callbacks = useRef(props)
   callbacks.current = props
   const current = useRef({ mode, layout })
   current.current = { mode, layout }
-  const change = useCallback((next: { mode: ChatMode; layout: ChatLayout }) => {
-    const was = current.current
+  const change = useCallback((next: { mode: ChatMode; layout: ChatLayout }, from?: { mode: ChatMode; layout: ChatLayout }) => {
+    const was = from ?? current.current
     const cb = callbacks.current
     setOwnMode(next.mode)
     setOwnLayout(next.layout)
@@ -481,17 +529,40 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
     [mode, layout, change],
   )
 
+  // Shown: an inline box always; a panel or a dock while open; any view while open when your page owns the opening.
+  const shown = mode === 'inline' || (!folds && !hostOwns) || open
+
   // A chat that shows (inline or full screen) keeps showing when it moves to a panel or a dock — by the person's switch,
-  // setView, or your controlled `view` or `mode`; a folded one stays folded.
+  // setView, or your controlled `view` or `mode`; a folded or closed one stays so.
   useEffect(() => {
     const was = placeBefore.current
+    const wasShown = shownBefore.current
     placeBefore.current = mode
-    if ((mode === 'panel' || mode === 'docked') && was !== 'panel' && was !== 'docked' && !(props.open ?? ownOpen)) changeOpen(true)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- on a change of place only
-  }, [mode])
+    shownBefore.current = shown
+    if (folding(mode) && !folding(was) && wasShown && !rawOpen) changeOpen(true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- on a change of place or of showing only
+  }, [mode, shown])
+
+  // An opening: the view it starts in (`openView`), and the view it was opened in (where Esc closes the chat).
+  const [openedView, setOpenedView] = useState<ChatView | null>(null)
+  useEffect(() => {
+    const was = lastOpen.current
+    lastOpen.current = rawOpen
+    if (!rawOpen || was) return
+    setOpenedView(openView ?? chatViewOf(mode, layout))
+    if (openPreset) change(openPreset, { mode: hostMode, layout: hostLayout })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- at each opening only
+  }, [rawOpen])
+
+  // Esc closes the chat: in a panel or the dock (when your page lets it), and in the view it was opened in.
+  const closeOnEscape = props.closeOnEscape ?? hostOwns
+  const viewNow = chatViewOf(mode, layout)
+  const escapeCloses = closeOnEscape && mode !== 'inline' && (folds || (hostOwns && viewNow !== null && viewNow === openedView))
+  const canClose = folds || (hostOwns && mode !== 'inline')
+  const hostRef = useRef({ escapeCloses, canClose })
+  hostRef.current = { escapeCloses, canClose }
 
   // The frame loads when the chat is first shown, and stays.
-  const shown = !folds || open
   const [mounted, setMounted] = useState(shown)
   useEffect(() => {
     if (shown) setMounted(true)
@@ -546,7 +617,8 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
       case 'ds:mode-request': {
         const now = current.current
         if (msg.mode === 'minimized') {
-          if (now.mode === 'panel' || now.mode === 'docked') changeOpen(false)
+          // Minimize or Close: a panel or a dock folds; with your own launcher, any view closes.
+          if (hostRef.current.canClose) changeOpen(false)
         } else if (msg.mode === 'fullscreen') {
           // The chat's own Full screen: a host that names views allows it only with `fullscreen` among them.
           if (fullScreenAllowed(viewsRef.current)) goToRef.current({ mode: 'fullscreen', layout: now.layout })
@@ -585,7 +657,7 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
 
   // The chat draws the controls of the place it is shown in, its layout and the views allowed (a new page in the frame
   // hears it again).
-  const setModeKey = JSON.stringify(setModeCommand(mode, layout, before, views))
+  const setModeKey = JSON.stringify(setModeCommand(mode, layout, before, views, { closable: hostOwns, escapeCloses }))
   useEffect(() => {
     post(JSON.parse(setModeKey) as EmbedInMessage)
   }, [post, setModeKey, src, reloadKey])
@@ -606,20 +678,46 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
     if (contextRef.current !== undefined) post({ type: 'ds:set-context', version: EMBED_PROTOCOL_VERSION, context: contextRef.current })
   }, [post, contextKey, src, reloadKey])
 
-  // Full screen: Esc (with focus on your page) goes back, and the page behind does not scroll.
+  // Your words: the limit lines go to the chat (a new page in the frame hears them again); the states use the rest.
+  const textsKey = JSON.stringify(boundedTexts(props.texts))
+  const texts = useMemo(() => JSON.parse(textsKey) as ChatTexts, [textsKey])
   useEffect(() => {
-    if (mode !== 'fullscreen') return
+    const command = setTextsCommand(texts)
+    if (command) post(command)
+  }, [post, texts, src, reloadKey])
+
+  // `identity`: another person, or another sign-in: the chat starts from nothing, with a new token.
+  const identityRef = useRef(props.identity)
+  useEffect(() => {
+    if (identityRef.current === props.identity) return
+    identityRef.current = props.identity
+    reload()
+  }, [props.identity, reload])
+
+  // Esc with the keyboard on your page: in full screen it closes the chat (the view it was opened in, your launcher) or
+  // goes back; in a panel or the dock it closes it when Esc is the chat's (the keyboard in the chat, or nowhere).
+  useEffect(() => {
+    if (!shown || mode === 'inline') return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') goToRef.current(beforeRef.current)
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      if (current.current.mode === 'fullscreen') {
+        if (hostRef.current.escapeCloses) changeOpen(false)
+        else goToRef.current(beforeRef.current)
+      } else if (hostRef.current.escapeCloses && keyboardIsOurs(boxRef.current)) changeOpen(false)
     }
     window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [shown, mode, changeOpen])
+
+  // Full screen: the page behind does not scroll.
+  useEffect(() => {
+    if (mode !== 'fullscreen' || !shown) return
     const overflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     return () => {
-      window.removeEventListener('keydown', onKey)
       document.body.style.overflow = overflow
     }
-  }, [mode])
+  }, [mode, shown])
 
   // Focus follows a panel or a dock: into the chat when it opens; back to the launcher when it folds, or (with your own
   // launcher) to the last thing of your page that had focus — however the chat got here (a dock reached from full
@@ -639,7 +737,7 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
     return () => document.removeEventListener('focusin', onFocus)
   }, [])
   useEffect(() => {
-    if (!folds) return
+    if (!canClose) return
     if (open && !wasOpen.current) iframeRef.current?.focus()
     if (!open && wasOpen.current) {
       if (launcherRef.current) launcherRef.current.focus()
@@ -648,7 +746,7 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
       else if (boxRef.current?.contains(document.activeElement)) (document.activeElement as HTMLElement | null)?.blur?.()
     }
     wasOpen.current = open
-  }, [folds, open, iframeRef])
+  }, [canClose, open, iframeRef])
 
   // A dock sits under your top bar: its height, or its bottom edge followed as the page moves.
   const { dockTop } = props
@@ -667,8 +765,7 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
         if (DEV && q.length > MAX_CHAT_QUESTION_CHARS) {
           warnOnce(warned, 'ask-long', `ask(): a question is at most ${MAX_CHAT_QUESTION_CHARS} characters; the chat ignores a longer one.`, 'DataSquaresChat')
         }
-        const at = current.current.mode
-        if (at === 'panel' || at === 'docked') changeOpen(true)
+        if (hostRef.current.canClose) changeOpen(true)
         post({ type: 'ds:ask', version: EMBED_PROTOCOL_VERSION, question: q })
       },
       newConversation: () => post({ type: 'ds:new-conversation', version: EMBED_PROTOCOL_VERSION }),
@@ -750,9 +847,29 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
   const [launcherInk, setLauncherInk] = useState<'#ffffff' | '#000000'>('#ffffff')
   useEffect(() => setLauncherInk(inkOn(cssColour(primaryColor, '#111827'))), [primaryColor])
 
+  // The loading and error states: yours when given (null: none), else the chat's own.
+  const dark = theme === 'dark' || (theme === 'auto' && typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+  const accent = cssColour(primaryColor, '#111827')
   let overlay: ReactNode = null
-  if (status === 'loading') overlay = loadingFallback ?? null
-  else if (status === 'error' && lastError) overlay = typeof errorFallback === 'function' ? errorFallback(lastError, reload) : (errorFallback ?? null)
+  if (status === 'loading') {
+    overlay = loadingFallback !== undefined ? loadingFallback : <ChatState kind="loading" texts={texts} dark={dark} accent={accent} accentInk={launcherInk} />
+  } else if (status === 'error' && lastError) {
+    if (errorFallback !== undefined) overlay = typeof errorFallback === 'function' ? errorFallback(lastError, reload) : errorFallback
+    else {
+      overlay = (
+        <ChatState
+          kind="error"
+          text={errorText(lastError, texts)}
+          texts={texts}
+          dark={dark}
+          accent={accent}
+          accentInk={launcherInk}
+          onRetry={reload}
+          onClose={canClose ? () => changeOpen(false) : undefined}
+        />
+      )
+    }
+  }
 
   const launcher = folds && !open && props.launcher !== false && (
     <button

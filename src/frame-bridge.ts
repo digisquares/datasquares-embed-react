@@ -17,7 +17,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { EMBED_PROTOCOL_VERSION, MAX_EMBED_TOKEN_CHARS, isEmbedOutMessage, type EmbedInMessage, type EmbedOutMessage } from './protocol.js'
 import { DEV } from './dev.js'
 
-import { DEFAULT_LOAD_TIMEOUT_MS, embedErrorOf, type EmbedError, type EmbedHostErrorKind, type EmbedStatus } from './frame-channel.js'
+import { DEFAULT_LOAD_TIMEOUT_MS, TokenShapeError, embedErrorOf, type EmbedError, type EmbedHostErrorKind, type EmbedStatus } from './frame-channel.js'
 
 export { DEFAULT_LOAD_TIMEOUT_MS }
 export type { EmbedError, EmbedHostErrorKind, EmbedStatus }
@@ -160,7 +160,7 @@ export function useFrameBridge(o: FrameBridgeOptions) {
             // Unmounted, or the frame now holds another origin's listener: the answer goes nowhere.
             if (disposed) return
             if (typeof signed !== 'string' || signed.length === 0 || signed.length > MAX_EMBED_TOKEN_CHARS) {
-              fail(new TypeError(`getToken must resolve to a signed token (1 to ${MAX_EMBED_TOKEN_CHARS} characters).`))
+              fail(new TokenShapeError(`getToken must resolve to a signed token (1 to ${MAX_EMBED_TOKEN_CHARS} characters).`))
               return
             }
             // Exact origin: a frame navigated off DataSquares never receives the person's token.
