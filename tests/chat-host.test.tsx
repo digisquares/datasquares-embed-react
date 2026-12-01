@@ -8,11 +8,13 @@
  */
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { useState } from 'react'
+import { renderToString } from 'react-dom/server'
 import { render, cleanup, screen, fireEvent, act, waitFor } from '@testing-library/react'
 import { DataSquaresChat, type ChatTexts, type DataSquaresChatProps } from '../src/DataSquaresChat.js'
 import { boundedTexts, errorText, setTextsCommand } from '../src/chat-host.js'
 import { TokenShapeError } from '../src/frame-channel.js'
 import { simulateChat } from '../src/testing.js'
+import { useDataSquaresChat } from '../src/use-chat.js'
 
 const BASE = 'https://app.datasquares.ai'
 const getToken = () => Promise.resolve('signed.person.token')
@@ -400,5 +402,104 @@ describe('downloads (row 245)', () => {
     expect(new URL(frame().src).searchParams.get('downloads')).toBe('none')
     rerender(<DataSquaresChat baseUrl={BASE} getToken={getToken} defaultMode="inline" downloads={['pdf', 'csv' as never, 'pdf']} />)
     expect(new URL(frame().src).searchParams.get('downloads')).toBe('pdf')
+  })
+})
+
+describe('review 1 (0.7.0)', () => {
+  it('downloads from a plain-JS page never throws: null and true are not set, a string is read as a list, junk offers none; a warning says why', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const src = () => new URL(frame().src).searchParams.get('downloads')
+    const { rerender } = render(<DataSquaresChat baseUrl={BASE} getToken={getToken} defaultMode="inline" downloads={null as never} />)
+    expect(src()).toBeNull()
+    rerender(<DataSquaresChat baseUrl={BASE} getToken={getToken} defaultMode="inline" downloads={true as never} />)
+    expect(src()).toBeNull()
+    rerender(<DataSquaresChat baseUrl={BASE} getToken={getToken} defaultMode="inline" downloads={'PDF' as never} />)
+    expect(src()).toBe('pdf')
+    rerender(<DataSquaresChat baseUrl={BASE} getToken={getToken} defaultMode="inline" downloads={{ pdf: true } as never} />)
+    expect(src()).toBe('none')
+    rerender(<DataSquaresChat baseUrl={BASE} getToken={getToken} defaultMode="inline" downloads={['csv'] as never} />)
+    expect(src()).toBe('none')
+    const said = warn.mock.calls.map((c) => String(c[0])).join('\n')
+    expect(said).toContain('`downloads` is null')
+    expect(said).toContain('`downloads` is true')
+    expect(said).toContain("names \"csv\"")
+  })
+
+  it('only a sentence the host wrote is shown: not JavaScript\'s own errors (JSON that does not parse), nor the package\'s', () => {
+    let syntax: unknown
+    try {
+      JSON.parse('<!doctype html>')
+    } catch (e) {
+      syntax = e
+    }
+    expect(errorText({ kind: 'invalid', cause: syntax as Error }, {})).toBe('Ask AI could not start. Try again in a moment.')
+    expect(errorText({ kind: 'invalid', cause: new RangeError('Invalid time value') }, {})).toBe('Ask AI could not start. Try again in a moment.')
+    expect(errorText({ kind: 'invalid', cause: new DOMException('The operation was aborted.', 'AbortError') }, {})).toBe('Ask AI could not start. Try again in a moment.')
+    class HostRefusal extends Error {}
+    expect(errorText({ kind: 'invalid', cause: new HostRefusal(REFUSAL) }, {})).toBe(REFUSAL)
+  })
+
+  it('lines taken away reach the chat (an empty list), and nothing is sent when there never were any', () => {
+    const { rerender } = render(<DataSquaresChat baseUrl={BASE} getToken={getToken} defaultMode="inline" texts={{ creditsUsedUp: 'Used up.' }} />)
+    const chat = simulateChat(frame())
+    chat.ready()
+    rerender(<DataSquaresChat baseUrl={BASE} getToken={getToken} defaultMode="inline" texts={{}} />)
+    expect(chat.commands.filter((c) => c.type === 'ds:set-texts').at(-1)).toEqual({ type: 'ds:set-texts', version: 1, texts: {} })
+    expect(setTextsCommand({}, false)).toBeNull()
+  })
+
+  it('theme="auto": a server render and the first paint draw the light state; the system dark mode follows', () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('dark'), media: q, addEventListener: () => {}, removeEventListener: () => {} }))
+    const html = renderToString(<DataSquaresChat baseUrl={BASE} getToken={getToken} defaultMode="inline" theme="auto" />)
+    expect(html).toContain('#ffffff')
+    render(<DataSquaresChat baseUrl={BASE} getToken={getToken} defaultMode="inline" theme="auto" />)
+    expect(screen.getByRole('status').outerHTML).toContain('rgb(24, 24, 27)')
+    vi.unstubAllGlobals()
+  })
+})
+
+describe('useDataSquaresChat(): the 0.7 opening rules hold (review 1)', () => {
+  function HookHost(options: Parameters<typeof useDataSquaresChat>[0] & { views?: DataSquaresChatProps['views'] }) {
+    const { views = ['side', 'split', 'fullscreen'], ...rest } = options
+    const chat = useDataSquaresChat(rest)
+    return (
+      <>
+        <button type="button" onClick={() => chat.setOpen(!chat.open)}>
+          Analyst
+        </button>
+        <span data-testid="hook-view">{String(chat.view)}</span>
+        <DataSquaresChat {...chat.bind} baseUrl={BASE} getToken={getToken} launcher={false} views={views} />
+      </>
+    )
+  }
+
+  it('nothing named: the side panel, also after the person went to full screen and closed it', () => {
+    render(<HookHost />)
+    press()
+    expect(place()).toBe('docked conversation')
+    const chat = simulateChat(frame())
+    chat.ready()
+    chat.requestView('fullscreen')
+    expect(place()).toBe('fullscreen conversation')
+    expect(screen.getByTestId('hook-view').textContent).toBe('fullscreen')
+    chat.requestMode('minimized')
+    press()
+    expect(place()).toBe('docked conversation')
+  })
+
+  it('a defaultView is the first opening\'s only; openView is every opening\'s', () => {
+    const { unmount } = render(<HookHost defaultView="split" />)
+    press()
+    expect(place()).toBe('fullscreen split')
+    press()
+    press()
+    expect(place()).toBe('docked conversation')
+    unmount()
+    render(<HookHost openView="split" />)
+    press()
+    expect(place()).toBe('fullscreen split')
+    press()
+    press()
+    expect(place()).toBe('fullscreen split')
   })
 })

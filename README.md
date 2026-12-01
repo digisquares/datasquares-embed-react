@@ -371,7 +371,8 @@ switch with those views (and no other Full screen control). On a phone the
 switch leaves `split` out. Pass `view` (controlled, with `onViewChange`) or
 `defaultView`, and keep what `onViewChange` hears to open the chat the same way
 next time. `setView()` shows any of the three, whether or not the person may
-pick it. Full screen's Exit and Esc go back to the view it came from (a chat
+pick it, except while your page owns the opening (0.7, below) and the chat is
+closed: then it only changes the view, and the chat shows it when it opens. Full screen's Exit and Esc go back to the view it came from (a chat
 that starts in full screen goes back to the side panel when `views` has it).
 
 ### Your own launcher: the chat with a thin host (0.7)
@@ -547,9 +548,13 @@ changes (*not helpful*, then its reason, are two calls for the same answer):
 key what you keep by `conversationId` and `answerIndex`, and let the latest
 stand.
 
-`useDataSquaresChat()` holds the mode and the panel's state for you and gives
-`status`, `error`, `mode`, `open`, `items`, `conversationId`, `lastAnswer`,
-`limit` and the commands; spread its `bind` on the component:
+`useDataSquaresChat()` holds whether the chat is open, follows its place, and
+gives `status`, `error`, `mode`, `open`, `items`, `conversationId`,
+`lastAnswer`, `limit` and the commands; spread its `bind` on the component.
+0.7: `bind` passes your `defaultMode`, `defaultLayout` and `defaultView` as the
+first opening's, not as a place of yours, so the opening rules above hold with
+the hook too (nothing named: the side panel where `views` allows it), and
+`openView` among its options names the view every opening starts in:
 
 ```tsx
 const chat = useDataSquaresChat({ defaultMode: 'panel' })
@@ -760,7 +765,7 @@ goes in an address.
 | `dock-push` | A CSS selector of the element to make room in while the dock is open (as `dockPush`). |
 | `launcher` | `launcher="false"`: your page draws its own launcher, and owns the opening: hidden in any view while not `open`, a Close in every view, the Esc rule (0.7). |
 | `downloads` | 0.7: `downloads="none"`, or the formats offered (`downloads="pdf"`, `downloads="xlsx pdf"` or `"xlsx,pdf"`), as the React prop. |
-| `open-view`, `close-on-escape`, `texts`, `identity` | 0.7: as the React props (`texts` as JSON, or the `texts` property; `close-on-escape="false"` turns the Esc rule off). A token route that refuses answers with a JSON `message` or a short `text/plain` sentence: the chat shows it. |
+| `open-view`, `close-on-escape`, `texts`, `identity` | 0.7: as the React props (`texts` as JSON, or the `texts` property; `close-on-escape="false"` turns the Esc rule off). A token route that refuses with a 4xx and a JSON `message` (1 to 300 characters): the chat shows it; any other answer (a 5xx, plain text, HTML, JSON that does not parse or has no `token`) gets the chat's own words. |
 | `follows` | The id of a `<datasquares-embed>` on the page: the menu item it shows and the filters the person sets become the chat's context. |
 | `chat-title`, `greeting`, `placeholder` | The chat's heading, what it says first, the question field's placeholder (`title` is HTML's own tooltip attribute, so the heading is `chat-title`). |
 | `suggestions` | A JSON array of questions, or one question a line (up to four). |
@@ -892,6 +897,11 @@ the view on each opening (`openView`), the Esc listener for the dock (built in),
 the limit notice (`texts`) and the React `key` per person (`identity`). A chat
 page that predates 0.7 ignores the new fields: no Close in split or full
 screen, Esc there goes back, and no line of yours beside a limit.
+
+With `useDataSquaresChat()`, `bind` no longer holds the chat's place as a
+controlled `mode` and `layout`: a page that read `chat.bind.mode` reads
+`chat.mode`, which still follows the chat. Pass `openView` to the hook to start
+every opening in one view.
 
 ## Upgrading from 0.5
 

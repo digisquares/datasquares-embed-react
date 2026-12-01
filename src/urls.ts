@@ -124,14 +124,35 @@ export interface ChatUrlOptions {
 /** A result's download: Excel or PDF. */
 export type ChatDownload = 'xlsx' | 'pdf'
 
-/** The downloads named, from untrusted input: the known ones, each once. */
+/**
+ * The downloads named, from untrusted input (a plain-JS page, a config value): never throws. Not set, `null` or `true`:
+ * what the app allows. `false`: none. A list (or a string of words, "xlsx pdf"): the known ones, each once, any case;
+ * a list naming none of them is none. Anything else is none too: a value the chat cannot read narrows, never widens.
+ */
 export function chatDownloadsOf(value: unknown): false | ChatDownload[] | undefined {
-  if (value === undefined || value === null) return undefined
+  if (value === undefined || value === null || value === true) return undefined
   if (value === false) return false
-  if (!Array.isArray(value)) return undefined
+  const list = typeof value === 'string' ? value.split(/[\s,]+/) : Array.isArray(value) ? value : null
+  if (!list) return false
   const out: ChatDownload[] = []
-  for (const v of value) if ((v === 'xlsx' || v === 'pdf') && !out.includes(v)) out.push(v)
+  for (const raw of list) {
+    const v = typeof raw === 'string' ? raw.trim().toLowerCase() : raw
+    if ((v === 'xlsx' || v === 'pdf') && !out.includes(v)) out.push(v)
+  }
   return out
+}
+
+/** Why a `downloads` value is not what it looks like, for a warning while you build (null: nothing to say). */
+export function chatDownloadsProblem(value: unknown): string | null {
+  if (value === undefined || value === false) return null
+  const fix = "Pass false for none, or a list such as ['pdf']."
+  if (value === null || value === true) return `\`downloads\` is ${String(value)}: treated as not set (what the app allows). ${fix}`
+  const read = chatDownloadsOf(value) as ChatDownload[]
+  if (!Array.isArray(value) && typeof value !== 'string') return `\`downloads\` is not false or a list: no downloads are offered. ${fix}`
+  const words = (typeof value === 'string' ? value.split(/[\s,]+/) : value).filter((v) => !(typeof v === 'string' && v.trim() === ''))
+  const unknown = words.filter((v) => !(typeof v === 'string' && ['xlsx', 'pdf'].includes(v.trim().toLowerCase())))
+  if (unknown.length === 0) return typeof value === 'string' ? `\`downloads\` is a string ("${value}"): read as a list. ${fix}` : null
+  return `\`downloads\` names ${unknown.map((v) => JSON.stringify(v)).join(', ')}, which the chat does not know (only 'xlsx' and 'pdf'): ${read.length === 0 ? 'no downloads are offered' : 'ignored'}.`
 }
 
 /**

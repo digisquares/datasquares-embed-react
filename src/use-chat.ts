@@ -7,8 +7,11 @@
  *   <button onClick={() => chat.ask('How did sales do this month?')}>Ask about sales</button>
  *   <DataSquaresChat {...chat.bind} baseUrl="…" getToken={…} />
  *
- * The hook holds the chat's mode and whether its panel is open (`bind` passes them, controlled); the person's own
- * switches in the chat reach it through `bind`'s handlers. Pass your own callbacks to the hook, not to the component
+ * The hook holds whether the chat is open (`bind` passes it, controlled) and follows its place and layout; the
+ * person's own switches in the chat reach it through `bind`'s handlers. 0.7: `bind` passes your `defaultMode`,
+ * `defaultLayout` and `defaultView` as the first opening's, never as a place of yours, so the opening rules hold:
+ * with `launcher={false}` and nothing named, an opening starts in the side panel where `views` allows it; `openView`
+ * names the view every opening starts in. Pass your own callbacks to the hook, not to the component
  * after `{...chat.bind}`, where they would replace the hook's.
  *
  * `setContext()` tells the chat what the person is looking at (with `<DataSquaresEmbed>` beside it, from its
@@ -45,16 +48,22 @@ export interface UseDataSquaresChatOptions extends HookCallbacks {
   defaultView?: ChatView
   /** `panel` mode: open the panel at first (default false). */
   defaultOpen?: boolean
+  /** 0.7: the view every opening starts in (with `launcher={false}`: your page owns the opening). */
+  openView?: ChatView
 }
 
-/** Spread onto `<DataSquaresChat>`: its ref, its mode and open (controlled), and the callbacks the hook reads. */
+/**
+ * Spread onto `<DataSquaresChat>`: its ref, whether it is open (controlled), the first opening's place you named, and
+ * the callbacks the hook reads. The chat keeps its own place (the hook follows it).
+ */
 export type DataSquaresChatBinding = Required<HookCallbacks> & {
   ref: RefObject<DataSquaresChatHandle | null>
-  mode: ChatMode
-  layout: ChatLayout
   open: boolean
-  /** The place you named, when you named one: full screen's way back for a chat that starts there. */
+  /** The place you named, when you named one: the first opening's, and full screen's way back for a chat that starts there. */
   defaultMode?: ChatMode
+  defaultLayout?: ChatLayout
+  defaultView?: ChatView
+  openView?: ChatView
 }
 
 export interface UseDataSquaresChat {
@@ -158,8 +167,25 @@ export function useDataSquaresChat(options: UseDataSquaresChatOptions = {}): Use
     }),
     [],
   )
-  const named = options.defaultMode
-  const bind = useMemo<DataSquaresChatBinding>(() => ({ ref, mode, layout, open, ...(named ? { defaultMode: named } : {}), ...handlers }), [mode, layout, open, named, handlers])
+  // The first opening's place: yours (the options, or setMode/setView before the chat mounts), never a controlled one.
+  const [start, setStart] = useState<{ mode?: ChatMode; layout?: ChatLayout; view?: ChatView }>(() => ({
+    ...(options.defaultMode ? { mode: options.defaultMode } : {}),
+    ...(options.defaultLayout ? { layout: options.defaultLayout } : {}),
+    ...(options.defaultView ? { view: options.defaultView } : {}),
+  }))
+  const openView = options.openView
+  const bind = useMemo<DataSquaresChatBinding>(
+    () => ({
+      ref,
+      open,
+      ...(start.mode ? { defaultMode: start.mode } : {}),
+      ...(start.layout ? { defaultLayout: start.layout } : {}),
+      ...(start.view ? { defaultView: start.view } : {}),
+      ...(openView ? { openView } : {}),
+      ...handlers,
+    }),
+    [open, start, openView, handlers],
+  )
 
   const ask = useCallback((question: string) => ref.current?.ask(question), [])
   const newConversation = useCallback(() => ref.current?.newConversation(), [])
@@ -167,13 +193,17 @@ export function useDataSquaresChat(options: UseDataSquaresChatOptions = {}): Use
   // Through the component when it is mounted (it remembers where full screen goes back to), else here.
   const setMode = useCallback((next: ChatMode) => {
     if (ref.current) ref.current.setMode(next)
-    else setModeState(next)
+    else {
+      setModeState(next)
+      setStart((s) => ({ mode: next, ...(s.layout ? { layout: s.layout } : {}) }))
+    }
   }, [])
   const setView = useCallback((next: ChatView) => {
     if (ref.current) ref.current.setView(next)
     else if (CHAT_VIEWS[next]) {
       setModeState(CHAT_VIEWS[next].mode)
       setLayoutState(CHAT_VIEWS[next].layout)
+      setStart({ view: next })
     }
   }, [])
   const setOpen = useCallback((next: boolean) => {

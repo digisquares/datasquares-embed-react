@@ -41,8 +41,8 @@ import {
   type EmbedOutMessage,
   type EmbedState,
 } from './protocol.js'
-import { buildChatUrl, buildEmbedUrl, buildSessionEmbedUrl, embedOrigin, type ChatDownload, type EmbedFont, type EmbedMenuLayout } from './urls.js'
-import { DEFAULT_LOAD_TIMEOUT_MS, FrameChannel, type EmbedError, type EmbedStatus } from './frame-channel.js'
+import { buildChatUrl, buildEmbedUrl, buildSessionEmbedUrl, chatDownloadsOf, chatDownloadsProblem, type ChatDownload, embedOrigin, type EmbedFont, type EmbedMenuLayout } from './urls.js'
+import { DEFAULT_LOAD_TIMEOUT_MS, FrameChannel, TokenShapeError, type EmbedError, type EmbedStatus } from './frame-channel.js'
 import { DEFAULT_TEXTS, boundedTexts, errorText, keyboardIsOurs, setTextsCommand, textsOf, type ChatTexts } from './chat-host.js'
 import {
   DEFAULT_DOCK_WIDTH,
@@ -74,26 +74,31 @@ const ElementBase: typeof HTMLElement = typeof HTMLElement === 'undefined' ? (cl
 async function tokenFrom(url: string): Promise<string> {
   const res = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'text/plain, application/json' } })
   if (!res.ok) {
-    // 0.7: the route's own sentence for the person (a JSON `message`, or a short plain text), shown by the chat; else a
-    // TypeError, which the chat does not show.
+    // 0.7: the route's own sentence for the person — a JSON `message` on a 4xx (a refusal your server wrote) — shown
+    // by the chat. A 5xx, a plain-text or HTML body, or JSON without one is not: the chat says its own words.
     const body = (await res.text().catch(() => '')).trim()
     const type = res.headers.get('content-type') ?? ''
     let sentence: unknown = null
-    if (type.includes('json')) {
+    if (res.status >= 400 && res.status < 500 && type.includes('json')) {
       try {
         sentence = (JSON.parse(body) as { message?: unknown }).message
       } catch {
         sentence = null
       }
-    } else if (type.includes('text/plain')) sentence = body
+    }
     if (typeof sentence === 'string' && sentence.trim() && sentence.trim().length <= 300) throw new Error(sentence.trim())
-    throw new TypeError(`token-url answered ${res.status}`)
+    throw new TokenShapeError(`token-url answered ${res.status}`)
   }
   const text = (await res.text()).trim()
   if (text.startsWith('{')) {
-    const token = (JSON.parse(text) as { token?: unknown }).token
+    let token: unknown
+    try {
+      token = (JSON.parse(text) as { token?: unknown }).token
+    } catch {
+      throw new TokenShapeError('token-url answered JSON that does not parse')
+    }
     if (typeof token === 'string') return token
-    throw new Error('token-url answered JSON without a "token"')
+    throw new TokenShapeError('token-url answered JSON without a "token"')
   }
   return text
 }
@@ -184,7 +189,7 @@ abstract class FrameElement extends ElementBase {
         embedOrigin: origin,
         getToken: () => {
           const source = this.tokenSource()
-          if (!source) return Promise.reject(new Error('Set token-url, or a getToken function, for the person\'s signed token.'))
+          if (!source) return Promise.reject(new TokenShapeError('Set token-url, or a getToken function, for the person\'s signed token.'))
           return source()
         },
         loadTimeoutMs: intOf(this.getAttribute('load-timeout'), DEFAULT_LOAD_TIMEOUT_MS),
@@ -369,6 +374,8 @@ export class DataSquaresChatElement extends FrameElement {
   private openedView: ChatView | null = null
   private ownTexts: ChatTexts | null = null
   private sentTexts = ''
+  /** The chat holds limit lines of the page's. */
+  private textsLines = false
   private stateBox: HTMLDivElement | null = null
   private readonly onKey = (e: KeyboardEvent) => {
     if (e.key !== 'Escape' || e.defaultPrevented || !this.shownNow() || this.mode === 'inline') return
@@ -494,11 +501,14 @@ export class DataSquaresChatElement extends FrameElement {
       const m = this.getAttribute('mode')
       this.namedPlace = isChatView(v) ? CHAT_VIEWS[v].mode : m && CHAT_MODES.has(m) ? m : null
     }
+    this.started = true
     // Open from the start: an opening (its view, and where Esc closes it).
     if (this.open) this.opened()
     this.follow()
     this.draw()
   }
+  /** connectedCallback has run (attribute changes before it are read there). */
+  private started = false
 
   disconnectedCallback(): void {
     this.narrow?.removeEventListener?.('change', this.onNarrow)
@@ -511,6 +521,7 @@ export class DataSquaresChatElement extends FrameElement {
     this.tellDock(null)
     this.ownerDocument.removeEventListener('focusin', this.onFocusIn)
     this.lockScroll(false)
+    this.started = false
     super.disconnectedCallback()
     this.box?.replaceChildren()
     this.sentMode = ''
@@ -519,7 +530,9 @@ export class DataSquaresChatElement extends FrameElement {
   }
 
   attributeChangedCallback(name: string, before: string | null, after: string | null): void {
-    if (!this.isConnected || before === after || this.applying) return
+    // Before connectedCallback (an element upgraded after its markup was parsed hears each attribute first):
+    // connectedCallback reads them all, and opens a chat that starts open with the place it names.
+    if (!this.isConnected || !this.started || before === after || this.applying) return
     if (name === 'view') {
       if (isChatView(after)) this.goTo(CHAT_VIEWS[after], false)
       return
@@ -723,10 +736,26 @@ export class DataSquaresChatElement extends FrameElement {
       placeholder: this.getAttribute('placeholder') ?? undefined,
       suggestions: suggestionsOf(this.getAttribute('suggestions')),
       conversation: this.getAttribute('conversation') ?? undefined,
-      // 0.7: `downloads="false"` offers none; `downloads="pdf"` (a list: "xlsx pdf") narrows what the app allows.
-      downloads: ((v) => (v === null ? undefined : v.trim() === 'false' || v.trim() === '' ? false : (v.split(/[\s,]+/) as ChatDownload[])))(this.getAttribute('downloads')),
+      // 0.7: `downloads="none"` (or "false") offers none; `downloads="pdf"` (a list: "xlsx pdf") narrows what the app allows.
+      downloads: this.downloadsNamed(),
     })
   }
+
+  /** The `downloads` attribute: none, or the formats named; words the chat does not know are ignored, with a warning. */
+  private downloadsNamed(): false | ChatDownload[] | undefined {
+    const v = this.getAttribute('downloads')
+    if (v === null) return undefined
+    const words = v.trim().toLowerCase()
+    if (words === 'false' || words === 'none' || words === '') return false
+    const list = words.split(/[\s,]+/).filter(Boolean)
+    const problem = chatDownloadsProblem(list)
+    if (problem && this.warnedDownloads !== v) {
+      this.warnedDownloads = v
+      console.warn(`[datasquares-chat] ${problem.replace('`downloads` names', 'downloads names')}`)
+    }
+    return chatDownloadsOf(list) as ChatDownload[]
+  }
+  private warnedDownloads: string | null = null
 
   private onMessage = (msg: EmbedOutMessage) => {
     switch (msg.type) {
@@ -887,11 +916,13 @@ export class DataSquaresChatElement extends FrameElement {
     // channel waits.
     const command = setModeCommand(mode, this.layout, this.backTo, this.views, { closable: this.hostOwns(), escapeCloses: this.escapeCloses() })
     const key = JSON.stringify(command)
-    const texts = setTextsCommand(this.texts)
+    // Lines taken away reach the chat too (an empty list, once lines were sent).
+    const texts = setTextsCommand(this.texts, this.textsLines)
     const textsKey = JSON.stringify(texts)
     if (this.iframe && texts && (this.sentTexts !== textsKey || this.src !== this.lastSrc)) {
       this.post(texts)
       this.sentTexts = textsKey
+      this.textsLines = Object.keys(texts.texts).length > 0
     }
     if (this.iframe && (this.sentMode !== key || this.src !== this.lastSrc)) {
       this.post(command)
@@ -941,7 +972,7 @@ export class DataSquaresChatElement extends FrameElement {
     super.reload()
     if (!this.iframe) return
     this.post(setModeCommand(this.mode, this.layout, this.backTo, this.views, { closable: this.hostOwns(), escapeCloses: this.escapeCloses() }))
-    const texts = setTextsCommand(this.texts)
+    const texts = setTextsCommand(this.texts, this.textsLines)
     if (texts) this.post(texts)
     if (this.ctx !== undefined) this.post({ type: 'ds:set-context', version: EMBED_PROTOCOL_VERSION, context: this.ctx })
   }

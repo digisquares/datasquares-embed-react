@@ -71,23 +71,39 @@ export function textsOf(attribute: string | null): ChatTexts {
 }
 
 /** The `ds:set-texts` that tells the chat your limit lines; null when you gave none. */
-export function setTextsCommand(texts: ChatTexts): SetTextsCommand | null {
+export function setTextsCommand(texts: ChatTexts, sentBefore = false): SetTextsCommand | null {
   const limits: ChatHostTexts = {}
   for (const key of LIMIT_KEYS) if (texts[key]) limits[key] = texts[key]
-  return Object.keys(limits).length > 0 ? { type: 'ds:set-texts', version: EMBED_PROTOCOL_VERSION, texts: limits } : null
+  // None now: nothing to say, unless lines were sent before (an empty list takes them away).
+  return Object.keys(limits).length > 0 || sentBefore ? { type: 'ds:set-texts', version: EMBED_PROTOCOL_VERSION, texts: limits } : null
+}
+
+/** The errors JavaScript and the browser raise themselves: their messages are written for developers, not people. */
+function isTechnical(e: Error): boolean {
+  return (
+    e instanceof TypeError ||
+    e instanceof SyntaxError ||
+    e instanceof RangeError ||
+    e instanceof ReferenceError ||
+    e instanceof EvalError ||
+    e instanceof URIError ||
+    (typeof DOMException !== 'undefined' && e instanceof DOMException) ||
+    e.name === 'AbortError'
+  )
 }
 
 /**
  * What the error state says. A sentence your `getToken` threw is shown as it is (an `Error` with a message of 1 to 300
- * characters: write it for the person); a `TypeError` (a failed fetch says "Failed to fetch") and the package's own
- * complaints are not. Else the words for the kind of error, yours when you gave them.
+ * characters: write it for the person; the element's token route's JSON `message` on a 4xx). The errors JavaScript and
+ * the browser raise (a failed fetch's "Failed to fetch", JSON that does not parse) and the package's own complaints are
+ * not. Else the words for the kind of error, yours when you gave them.
  */
 export function errorText(error: EmbedError, texts: ChatTexts): string {
   const cause = error.cause
   if (
     error.kind === 'invalid' &&
     cause instanceof Error &&
-    !(cause instanceof TypeError) &&
+    !isTechnical(cause) &&
     !(cause instanceof TokenShapeError) &&
     cause.message.trim() &&
     cause.message.trim().length <= MAX_TEXT_CHARS

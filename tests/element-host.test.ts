@@ -179,3 +179,60 @@ describe('<datasquares-chat> downloads (row 245)', () => {
     expect(frameOf(app)!.hasAttribute('sandbox')).toBe(false)
   })
 })
+
+describe('<datasquares-chat>: review 1 (0.7.0)', () => {
+  it('upgraded after its markup was parsed and open from the start, it keeps the mode it names (full screen, the dock)', () => {
+    // The README's setup: the markup is parsed first, the element defined after (the browser upgrades it then).
+    for (const [mode, expected] of [['fullscreen', 'fullscreen'], ['docked', 'docked']] as const) {
+      const tag = `ds-chat-upgrade-${mode}`
+      document.body.innerHTML = `<${tag} base-url="${BASE}" launcher="false" mode="${mode}" open></${tag}>`
+      const Chat = customElements.get('datasquares-chat')!
+      customElements.define(tag, class extends (Chat as unknown as typeof HTMLElement) {})
+      const el = document.querySelector(tag) as unknown as DataSquaresChatElement
+      expect(el.open).toBe(true)
+      expect(el.mode).toBe(expected)
+      document.body.replaceChildren()
+    }
+  })
+
+  it('the token route: only a JSON message on a 4xx is shown; JSON that does not parse, JSON without a token, and a 500\'s text are not', async () => {
+    const cases: Array<[Response, string]> = [
+      [new Response('{access_token: abc', { status: 200, headers: { 'Content-Type': 'application/json' } }), 'Ask AI could not start. Try again in a moment.'],
+      [new Response('{"access_token":"abc"}', { status: 200, headers: { 'Content-Type': 'application/json' } }), 'Ask AI could not start. Try again in a moment.'],
+      [new Response('Error: connect ECONNREFUSED 10.0.4.12:5432', { status: 500, headers: { 'Content-Type': 'text/plain' } }), 'Ask AI could not start. Try again in a moment.'],
+      [new Response(JSON.stringify({ message: 'connect ECONNREFUSED 10.0.4.12:5432' }), { status: 500, headers: { 'Content-Type': 'application/json' } }), 'Ask AI could not start. Try again in a moment.'],
+      [new Response(JSON.stringify({ message: REFUSAL }), { status: 403, headers: { 'Content-Type': 'application/json' } }), REFUSAL],
+    ]
+    for (const [answer, shown] of cases) {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(answer))
+      const el = chat(HOST)
+      el.setOpen(true)
+      await expect(simulateChat(frameOf(el)!).requestToken('start', 50)).rejects.toThrow()
+      await vi.waitFor(() => expect(stateOf(el)?.getAttribute('data-state')).toBe('error'))
+      expect(stateOf(el)!.querySelector('p')?.textContent ?? stateOf(el)!.textContent).toContain(shown)
+      expect(stateOf(el)!.textContent).not.toMatch(/JSON|ECONNREFUSED|token-url/)
+      document.body.replaceChildren()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('lines taken away reach the chat (an empty list)', () => {
+    const el = chat({ ...HOST, texts: JSON.stringify({ creditsUsedUp: 'Used up.' }) })
+    el.setOpen(true)
+    const sim = simulateChat(frameOf(el)!)
+    sim.ready()
+    el.texts = {}
+    expect(sim.commands.filter((c) => c.type === 'ds:set-texts').at(-1)).toEqual({ type: 'ds:set-texts', version: 1, texts: {} })
+  })
+
+  it('downloads: any case, "none" offers none; words it does not know are ignored with a warning', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const pdf = chat({ mode: 'inline', downloads: 'PDF' })
+    expect(new URL(frameOf(pdf)!.src).searchParams.get('downloads')).toBe('pdf')
+    const none = chat({ mode: 'inline', downloads: 'none' })
+    expect(new URL(frameOf(none)!.src).searchParams.get('downloads')).toBe('none')
+    const odd = chat({ mode: 'inline', downloads: 'true' })
+    expect(new URL(frameOf(odd)!.src).searchParams.get('downloads')).toBe('none')
+    expect(warn.mock.calls.map((c) => String(c[0])).join('\n')).toContain('"true"')
+  })
+})

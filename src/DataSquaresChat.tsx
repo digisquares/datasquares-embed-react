@@ -73,7 +73,7 @@ import {
   type EmbedMenuItem,
   type EmbedOutMessage,
 } from './protocol.js'
-import { buildChatUrl, embedOrigin as originOf, type ChatDownload, type EmbedFont } from './urls.js'
+import { buildChatUrl, chatDownloadsOf, chatDownloadsProblem, embedOrigin as originOf, type ChatDownload, type EmbedFont } from './urls.js'
 import { DEV, isInsecureRemote, warnOnce } from './dev.js'
 import { boundedTexts, errorText, keyboardIsOurs, setTextsCommand, type ChatTexts } from './chat-host.js'
 import { ChatState } from './ChatState.js'
@@ -602,7 +602,11 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
   }, [shown])
 
   const suggestionsKey = (suggestions ?? []).join('\u0000')
-  const downloadsKey = props.downloads === undefined ? undefined : props.downloads === false ? 'none' : [...props.downloads].join(',')
+  // From untrusted input (a plain-JS page, a config value): never throws; a value the chat does not know narrows.
+  const downloadsNamed = chatDownloadsOf(props.downloads)
+  const downloadsKey = downloadsNamed === undefined ? undefined : downloadsNamed === false || downloadsNamed.length === 0 ? 'none' : downloadsNamed.join(',')
+  const downloadsProblem = DEV ? chatDownloadsProblem(props.downloads) : null
+  if (downloadsProblem) warnOnce(warned, `downloads:${downloadsProblem}`, downloadsProblem, 'DataSquaresChat')
   const src = useMemo(
     () =>
       buildChatUrl({
@@ -719,9 +723,13 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
   // Your words: the limit lines go to the chat (a new page in the frame hears them again); the states use the rest.
   const textsKey = JSON.stringify(boundedTexts(props.texts))
   const texts = useMemo(() => JSON.parse(textsKey) as ChatTexts, [textsKey])
+  const textsSent = useRef(false)
   useEffect(() => {
-    const command = setTextsCommand(texts)
-    if (command) post(command)
+    const command = setTextsCommand(texts, textsSent.current)
+    if (command) {
+      post(command)
+      textsSent.current = Object.keys(command.texts).length > 0
+    }
   }, [post, texts, src, reloadKey])
 
   // `identity`: another person, or another sign-in: the chat starts from nothing, with a new token.
@@ -881,12 +889,23 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
     warnOnce(warned, 'no-launcher', 'launcher={false}: no launcher of ours shows; open the chat from your own button (`open` with onOpenChange, or setOpen()).', 'DataSquaresChat')
   }
 
+  // theme 'auto': the system's dark mode, read in the browser after the first paint (a server render draws it light).
+  const [systemDark, setSystemDark] = useState(false)
+  useEffect(() => {
+    if (theme !== 'auto' || typeof window.matchMedia !== 'function') return
+    const query = window.matchMedia('(prefers-color-scheme: dark)')
+    setSystemDark(query.matches)
+    const onChange = () => setSystemDark(query.matches)
+    query.addEventListener?.('change', onChange)
+    return () => query.removeEventListener?.('change', onChange)
+  }, [theme])
+
   // The launcher's label on its colour: white or black, whichever reads better (read in the browser: any CSS colour).
   const [launcherInk, setLauncherInk] = useState<'#ffffff' | '#000000'>('#ffffff')
   useEffect(() => setLauncherInk(inkOn(cssColour(primaryColor, '#111827'))), [primaryColor])
 
   // The loading and error states: yours when given (null: none), else the chat's own.
-  const dark = theme === 'dark' || (theme === 'auto' && typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+  const dark = theme === 'dark' || (theme === 'auto' && systemDark)
   const accent = cssColour(primaryColor, '#111827')
   let overlay: ReactNode = null
   if (status === 'loading') {

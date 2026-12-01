@@ -21,9 +21,12 @@
     page. An Esc your page already handled is left alone.
 - The chat's own loading and error states, over its frame until it speaks:
   "Opening Ask AI…"; the sentence your `getToken` threw (an `Error`'s message,
-  1 to 300 characters; a `TypeError` is not shown) or the element's token
-  route answered (a JSON `message` or a short `text/plain` body), else the
-  chat's words for the kind of error; **Try again**, and a **Close** that works
+  1 to 300 characters; JavaScript's and the browser's own errors, such as a
+  `TypeError` from a failed fetch or a `SyntaxError` from JSON that does not
+  parse, and the package's own complaints are not shown) or the element's token
+  route refused with (a 4xx with a JSON `message`; a 5xx, plain text, HTML, or
+  JSON without a `token` is not shown), else the chat's words for the kind of
+  error; **Try again**, and a **Close** that works
   although the chat never started. `loadingFallback` / `errorFallback` still
   replace them; `null` shows none.
 - `texts` (the element's `texts` attribute as JSON, or property): your words
@@ -36,7 +39,10 @@
   the chat's results (Excel and PDF)**, off by default), each chart and table
   has a **Download** with Excel and PDF; `downloads={false}` (`"none"`)
   offers none in your page, `downloads={['pdf']}` (`"pdf"`) only the formats
-  named. It can never widen what the app allows. Sent in the chat's address
+  named. It can never widen what the app allows. From a plain-JS page, `null`
+  or `true` count as not set, a string is read as a list ("xlsx pdf"), any
+  other value offers none, and a value it does not know is warned about while
+  you build; nothing throws. Sent in the chat's address
   (`downloads=none` or `downloads=xlsx,pdf`); a chat page that predates it
   ignores it. **View all rows** (all a result's rows, a page at a time) is not
   a download and is not changed by it.
@@ -46,6 +52,22 @@
 
 ### Changed
 
+- **Breaking for the hook:** `useDataSquaresChat()`'s `bind` no longer passes a
+  controlled `mode` and `layout`: it passes your `defaultMode`,
+  `defaultLayout` and `defaultView` as the first opening's, so the opening
+  rules hold with the hook (nothing named: the side panel where `views`
+  allows it; `defaultView` for the first opening only). New option:
+  `openView`. `chat.mode`, `chat.layout` and `chat.view` still follow the
+  chat.
+- **Breaking for a page that opens with `setView()`:** with your own launcher
+  (`launcher={false}` with `open` or `onOpenChange`), `setView()` while the
+  chat is closed only changes the view; open it with `open` or `setOpen()`.
+- Your limit lines taken away (`texts` without them) reach the chat: it stops
+  showing the old line.
+- `theme="auto"`: the loading and error states take the system's dark mode
+  after the first paint, so a server-rendered page matches.
+- `<datasquares-chat ... mode="fullscreen" open>` defined after its markup was
+  parsed keeps the mode it names on its first opening.
 - With your own launcher, the chat is hidden in any view while `open` is false
   (it was hidden only as a panel or a dock); `setView('split')` while closed
   waits for the opening. `ask()` opens such a chat in any view.
