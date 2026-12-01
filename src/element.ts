@@ -2,7 +2,7 @@
  * `<datasquares-chat>` and `<datasquares-embed>` — the DataSquares AI chat and embed for pages without React: plain
  * custom elements, with no framework and nothing to build. One script defines both:
  *
- *   <script type="module" src="https://unpkg.com/@digisquares/datasquares-react@0.6.0/dist/element.js"></script>
+ *   <script type="module" src="https://unpkg.com/@digisquares/datasquares-react@0.7.0/dist/element.js"></script>
  *   <datasquares-chat base-url="https://app.datasquares.ai" token-url="/analytics-token"></datasquares-chat>
  *
  * The same frames, protocol and rules as `<DataSquaresChat>` and `<DataSquaresEmbed>`: each person's signed token,

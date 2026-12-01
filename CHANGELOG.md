@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.7.0
+
+### Added
+
+- The chat with a thin host: what a page with its own launcher did by hand.
+  Your page owns the opening when it passes `launcher={false}` with `open` or
+  `onOpenChange` (`launcher="false"` on the element).
+  - `openView` (`open-view`): every opening starts in that view. With nothing
+    named, an opening starts narrow: the side panel where `views` allows it,
+    else a panel; never split or full screen by default. `defaultView` and
+    `defaultMode` are the first opening's; a controlled `view` or `mode`
+    stays yours.
+  - A Close in every view (split and full screen too), calling
+    `onOpenChange(false)`; `open={false}` hides the chat in any view.
+  - One Esc rule (`closeOnEscape`, `close-on-escape`; on when your page owns
+    the opening): in the view the chat was opened in, Esc closes it; in another
+    view over the window it goes back to the opened view; in the dock it closes
+    it when the keyboard is in the chat or nowhere, never in a field of your
+    page. An Esc your page already handled is left alone.
+- The chat's own loading and error states, over its frame until it speaks:
+  "Opening Ask AI…"; the sentence your `getToken` threw (an `Error`'s message,
+  1 to 300 characters; a `TypeError` is not shown) or the element's token
+  route answered (a JSON `message` or a short `text/plain` body), else the
+  chat's words for the kind of error; **Try again**, and a **Close** that works
+  although the chat never started. `loadingFallback` / `errorFallback` still
+  replace them; `null` shows none.
+- `texts` (the element's `texts` attribute as JSON, or property): your words
+  for the loading and error states, and `creditsUsedUp`,
+  `personBudgetReached` and `rateLimited`, which the chat shows under its own
+  sentence when a limit stops a question.
+- `identity`: when it changes, the chat starts from nothing with a new token.
+- Protocol (additive, version 1): `ds:set-mode` may carry `closable: true`
+  and `escape: 'close'`; the new command `ds:set-texts` carries your limit
+  lines. A chat page that predates 0.7 ignores both.
+
+### Changed
+
+- With your own launcher, the chat is hidden in any view while `open` is false
+  (it was hidden only as a panel or a dock); `setView('split')` while closed
+  waits for the opening. `ask()` opens such a chat in any view.
+- Every chat shows its own loading and error states unless you pass
+  `loadingFallback` / `errorFallback` (0.6 showed none by default).
+- Full screen's way back for a chat that starts closed is the place named, else
+  the dock (a closed chat's place is nowhere to go back to).
+
 ## 0.6.0
 
 ### Added

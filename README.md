@@ -374,38 +374,74 @@ next time. `setView()` shows any of the three, whether or not the person may
 pick it. Full screen's Exit and Esc go back to the view it came from (a chat
 that starts in full screen goes back to the side panel when `views` has it).
 
+### Your own launcher: the chat with a thin host (0.7)
+
+Most pages draw their own way in (a button in their top bar) and say whether the
+chat is open. Pass `launcher={false}` with `open` and `onOpenChange` and the
+chat does the rest:
+
 ```tsx
 function Analyst() {
-  // The chat starts folded in the side panel; the view the person last picked is kept, and used when they open it.
-  const chat = useDataSquaresChat({
-    defaultMode: 'docked',
-    onViewChange: (next) => next && localStorage.setItem('analyst-view', next),
-  })
-  const openAnalyst = () => {
-    chat.setOpen(true)
-    const last = localStorage.getItem('analyst-view')
-    if (last === 'fullscreen' || last === 'split') chat.setView(last)
-  }
+  const [open, setOpen] = useState(false)
   return (
     <>
-      <button onClick={() => (chat.open ? chat.setOpen(false) : openAnalyst())}>Ask the analyst</button>
+      <button aria-expanded={open} onClick={() => setOpen((o) => !o)}>Ask the analyst</button>
       <DataSquaresChat
-        {...chat.bind}
         baseUrl="https://app.datasquares.ai"
         getToken={getToken}
-        views={['side', 'fullscreen', 'split']}
-        launcher={false}            // your button above is the way in
-        dockTop="#app-bar"          // sits under your top bar, which stays in reach
+        open={open}
+        onOpenChange={setOpen}
+        launcher={false}
+        views={['side', 'split', 'fullscreen']}
+        openView="split"            // every opening starts here; without it, the side panel
+        dockTop="#app-bar"
         dockWidth={460}
-        dockPush="#app-main"        // your page makes room for it
+        texts={{
+          creditsUsedUp: "Your company's AI credits are used up. Ask Support for more.",
+          personBudgetReached: 'Your AI credits for this month are used up.',
+          rateLimited: 'Many questions were asked in the last hour. Please wait a while.',
+        }}
+        identity={user.id}          // another person signs in: the chat starts from nothing
       />
     </>
   )
 }
 ```
 
-Open full screen or split from your own button, as above, rather than passing a remembered `view` on load: a chat
-whose view is full screen or split covers the window whatever `open` says.
+- **Where each opening starts.** `openView` names the view every opening starts
+  in (your button, `setOpen(true)`, `ask()`). With nothing named, an opening
+  starts narrow: the side panel where `views` allows it, else a panel — never
+  split or full screen by default. `defaultView` (and `defaultMode`) is the
+  first opening's; a controlled `view` or `mode` is always yours. In between,
+  the person's switches stand.
+- **Close and `open` in every view.** The chat is hidden in any view while
+  `open` is false, and its heading has a Close in every view (split and full
+  screen too), which calls `onOpenChange(false)`. Focus goes back to your
+  button.
+- **One Esc rule** (`closeOnEscape`, on when your page owns the opening). In
+  the view the chat was opened in, Esc closes it; in another view over the
+  window, Esc goes back to the view it was opened in. In the dock, Esc closes
+  it when the keyboard is in the chat or nowhere on your page — never in one of
+  your fields. An Esc your page already handled (`preventDefault`) is left
+  alone.
+- **Loading and error states.** The chat draws its own: "Opening Ask AI…", then,
+  if it cannot start, the sentence your `getToken` threw (an `Error`'s message
+  of up to 300 characters: write it for the person; a `TypeError`, such as a
+  failed fetch, is not shown), else its own words, with **Try again** and a
+  **Close** that works although the chat never started. `texts` changes the
+  words (`loading`, `error`, `timeout`, `forbidden`, `expired`, `tryAgain`,
+  `close`); `loadingFallback` and `errorFallback` replace the states, and
+  `null` shows none.
+- **Your words on a limit.** `texts.creditsUsedUp`, `texts.personBudgetReached`
+  and `texts.rateLimited` are shown by the chat itself under its own sentence
+  when the organization's credits, the person's monthly credits or the hourly
+  limit stop a question. No notice of your own is needed (`onLimitReached`
+  still fires).
+- **`identity`.** Any text (the signed-in person's id): when it changes, the
+  chat starts from nothing with a new token. No React `key` needed.
+
+What stays yours: your button and where it sits, who is offered the chat, your
+token route, the greeting and the suggested questions.
 
 | Prop | |
 |---|---|
@@ -415,7 +451,11 @@ whose view is full screen or split covers the window whatever `open` says.
 | `dockSide`, `dockWidth`, `dockTop` | A dock's edge (default `position`'s side, else right), its width in px (default 420), and what it sits under: your top bar's height in px, or the bar itself (a CSS selector, the element, or a ref), whose bottom edge it follows as the page moves (a selector is looked up again, so a bar added after the chat is found). |
 | `dockPush` | An element of your page (a CSS selector, the element, or a ref) whose padding on the dock's side becomes the dock's width while the dock is open, and goes back after, so nothing of your page sits under it. Not on a phone, where the dock takes the whole width. |
 | `onDockChange` | The dock's place while it shows, `{ side, width, top }`, and `null` when it does not: for a layout of your own instead of `dockPush`. |
-| `launcher` | `false`: none of our launchers shows for a folded panel or dock; open it from your own button (`open`, `setOpen()`). Focus goes back to your button when it folds. |
+| `launcher` | `false`: none of our launchers shows for a folded panel or dock; open it from your own button (`open`, `setOpen()`). Focus goes back to your button when it folds. With `open` or `onOpenChange` too, your page owns the opening (above). |
+| `openView` | 0.7: the view every opening starts in. |
+| `closeOnEscape` | 0.7: Esc closes the chat in the dock and in the view it was opened in (default: on when your page owns the opening). |
+| `texts` | 0.7: your words: the limit lines, and the loading and error states. |
+| `identity` | 0.7: when it changes, the chat starts from nothing with a new token. |
 
 Customers' apps see no SQL and no Save to dashboard on the canvas; a chat for
 people of your own company offers *Add to dashboard* there where the embed app
@@ -686,7 +726,7 @@ The same chat and embed as plain custom elements, for any page: no framework,
 nothing to build. One script defines both:
 
 ```html
-<script type="module" src="https://unpkg.com/@digisquares/datasquares-react@0.6.0/dist/element.js"></script>
+<script type="module" src="https://unpkg.com/@digisquares/datasquares-react@0.7.0/dist/element.js"></script>
 
 <datasquares-embed id="board" base-url="https://app.datasquares.ai" token-url="/analytics-token" menu="tabs"></datasquares-embed>
 
@@ -717,7 +757,8 @@ goes in an address.
 | `view`, `views`, `layout` | The view shown (`side`, `fullscreen`, `split`), the views the person may pick (`views="side fullscreen split"`; empty: none), and `conversation` or `split` for a place of your own. |
 | `dock-side`, `dock-width`, `dock-top` | A dock's edge, width (`460` or `460px`), and what it sits under: px, or a CSS selector of your top bar (`dock-top="#app-bar"`). |
 | `dock-push` | A CSS selector of the element to make room in while the dock is open (as `dockPush`). |
-| `launcher` | `launcher="false"`: your page draws its own launcher. |
+| `launcher` | `launcher="false"`: your page draws its own launcher, and owns the opening: hidden in any view while not `open`, a Close in every view, the Esc rule (0.7). |
+| `open-view`, `close-on-escape`, `texts`, `identity` | 0.7: as the React props (`texts` as JSON, or the `texts` property; `close-on-escape="false"` turns the Esc rule off). A token route that refuses answers with a JSON `message` or a short `text/plain` sentence: the chat shows it. |
 | `follows` | The id of a `<datasquares-embed>` on the page: the menu item it shows and the filters the person sets become the chat's context. |
 | `chat-title`, `greeting`, `placeholder` | The chat's heading, what it says first, the question field's placeholder (`title` is HTML's own tooltip attribute, so the heading is `chat-title`). |
 | `suggestions` | A JSON array of questions, or one question a line (up to four). |
@@ -837,6 +878,18 @@ It has `ready` (`ready({ items, item })` speaks as a menu), `itemChange`,
 `resize`, `error` (`error(kind, { code })`), `pageChange`, `pointClick`, `filterChange`, `requestToken`,
 `setState` and `send`, and `commands` and `tokens` to assert on. After `reload()` (a new iframe), call `simulateEmbed` again. Never import it
 in application code: it replaces the frame's window.
+
+## Upgrading from 0.6
+
+A page that uses our launcher sees one change: the chat draws its own loading
+and error states (pass `loadingFallback={null}` and `errorFallback={null}` to
+keep none). A page with its own launcher (`launcher={false}` with `open` or
+`onOpenChange`) now has the chat hidden in any view while `open` is false, so a
+`setView('split')` while closed waits for the opening; drop the code that reset
+the view on each opening (`openView`), the Esc listener for the dock (built in),
+the limit notice (`texts`) and the React `key` per person (`identity`). A chat
+page that predates 0.7 ignores the new fields: no Close in split or full
+screen, Esc there goes back, and no line of yours beside a limit.
 
 ## Upgrading from 0.5
 
