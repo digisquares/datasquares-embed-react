@@ -3,7 +3,8 @@ export type { DataSquaresEmbedProps, DataSquaresEmbedHandle, EmbedError, EmbedHo
 export { useDataSquaresEmbed } from './use-embed.js'
 export type { UseDataSquaresEmbed, DataSquaresEmbedBinding } from './use-embed.js'
 export { DataSquaresChat } from './DataSquaresChat.js'
-export type { DataSquaresChatProps, DataSquaresChatHandle, ChatAnswer, ChatFeedback, ChatSaved, ChatFollowUp, ChatLimit, ChatReadyInfo, ChatDockTop } from './DataSquaresChat.js'
+export type { DataSquaresChatProps, DataSquaresChatHandle, ChatAnswer, ChatFeedback, ChatSaved, ChatFollowUp, ChatLimit, ChatReadyInfo, ChatDockTop, ChatTexts } from './DataSquaresChat.js'
+export { DEFAULT_TEXTS } from './chat-host.js'
 export { useDataSquaresChat } from './use-chat.js'
 export type { UseDataSquaresChat, UseDataSquaresChatOptions, DataSquaresChatBinding } from './use-chat.js'
 // The URL builders live outside the client component, so a server component or route can call them.
@@ -42,6 +43,8 @@ export type {
   EmbedConversationChangeMessage,
   EmbedModeRequestMessage,
   EmbedViewRequestMessage,
+  ChatHostTexts,
+  SetTextsCommand,
   NewConversationCommand,
   OpenConversationCommand,
   SetModeCommand,

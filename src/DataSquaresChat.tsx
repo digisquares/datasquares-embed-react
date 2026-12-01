@@ -515,12 +515,17 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
   // controlling `mode`).
   // A chat that starts in full screen (a default view, or a host's controlled mode or view) goes back to the place
   // named, else the dock when the side panel is allowed.
+  // 0.7: a place the person saw (a closed chat's place is nowhere to go back to): one that starts closed goes back to
+  // the place named, else the dock.
   const [before, setBefore] = useState<ChatPlaceBefore>(() =>
-    mode !== 'fullscreen' ? { mode, layout } : { mode: startedFullScreenBack(props.defaultMode, views), layout: 'conversation' },
+    mode !== 'fullscreen' && (mode === 'inline' || (!folding(mode) && !hostOwns) || open)
+      ? { mode: mode as ChatPlaceBefore['mode'], layout }
+      : { mode: startedFullScreenBack(props.defaultMode, views), layout: 'conversation' },
   )
+  const seen = mode === 'inline' || (!folding(mode) && !hostOwns) || open
   useEffect(() => {
-    if (mode !== 'fullscreen') setBefore((b) => (b.mode === mode && b.layout === layout ? b : { mode, layout }))
-  }, [mode, layout])
+    if (mode !== 'fullscreen' && seen) setBefore((b) => (b.mode === mode && b.layout === layout ? b : { mode, layout }))
+  }, [mode, layout, seen])
   const goTo = useCallback(
     (next: { mode: ChatMode; layout: ChatLayout }) => {
       if (next.mode === mode && next.layout === layout) return
@@ -559,8 +564,10 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
   const viewNow = chatViewOf(mode, layout)
   const escapeCloses = closeOnEscape && mode !== 'inline' && (folds || (hostOwns && viewNow !== null && viewNow === openedView))
   const canClose = folds || (hostOwns && mode !== 'inline')
-  const hostRef = useRef({ escapeCloses, canClose })
-  hostRef.current = { escapeCloses, canClose }
+  // With your own launcher, full screen's way back is the view it was opened in (a view the person chose), then Close.
+  const backToOpened = hostOwns && openedView !== null && openedView !== viewNow ? CHAT_VIEWS[openedView] : null
+  const hostRef = useRef({ escapeCloses, canClose, backToOpened })
+  hostRef.current = { escapeCloses, canClose, backToOpened }
 
   // The frame loads when the chat is first shown, and stays.
   const [mounted, setMounted] = useState(shown)
@@ -625,7 +632,7 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
         } else {
           // Only full screen's way back: a chat asks for no other place.
           const back = requestedPlace(msg.mode, now.mode, beforeRef.current)
-          if (back) goToRef.current(back)
+          if (back) goToRef.current(hostRef.current.backToOpened ?? back)
         }
         break
       }
@@ -702,7 +709,7 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
       if (e.key !== 'Escape' || e.defaultPrevented) return
       if (current.current.mode === 'fullscreen') {
         if (hostRef.current.escapeCloses) changeOpen(false)
-        else goToRef.current(beforeRef.current)
+        else goToRef.current(hostRef.current.backToOpened ?? beforeRef.current)
       } else if (hostRef.current.escapeCloses && keyboardIsOurs(boxRef.current)) changeOpen(false)
     }
     window.addEventListener('keydown', onKey)

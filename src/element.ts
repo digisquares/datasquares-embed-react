@@ -374,7 +374,7 @@ export class DataSquaresChatElement extends FrameElement {
     if (e.key !== 'Escape' || e.defaultPrevented || !this.shownNow() || this.mode === 'inline') return
     if (this.mode === 'fullscreen') {
       if (this.escapeCloses()) this.open = false
-      else this.goTo(this.backTo)
+      else this.goTo(this.backToOpened() ?? this.backTo)
     } else if (this.escapeCloses() && keyboardIsOurs(this)) this.open = false
   }
   private readonly onNarrow = () => this.draw()
@@ -607,6 +607,12 @@ export class DataSquaresChatElement extends FrameElement {
     return on && this.mode !== 'inline' && (this.folds() || (this.hostOwns() && view !== null && view === this.openedView))
   }
 
+  /** With the page's own launcher, full screen's way back is the view it was opened in (a view the person chose). */
+  private backToOpened(): { mode: ChatMode; layout: ChatLayout } | null {
+    const now = chatViewOf(this.mode, this.layout)
+    return this.hostOwns() && this.openedView !== null && this.openedView !== now ? CHAT_VIEWS[this.openedView] : null
+  }
+
   /** An opening: the view it starts in (`open-view`), and the view it was opened in. */
   private opened(): void {
     const start = this.getAttribute('open-view')
@@ -663,7 +669,10 @@ export class DataSquaresChatElement extends FrameElement {
   /** Set the place and layout attributes (and open a place that folds, on a switch) with one layout at the end. */
   private applyPlace(next: { mode: ChatMode; layout: ChatLayout }, draw: boolean, openFolds = true): void {
     const was = { mode: this.mode, layout: this.layout }
-    if (next.mode === 'fullscreen' && was.mode !== 'fullscreen') this.backTo = { mode: was.mode, layout: was.layout }
+    // A place the person saw; a closed chat goes back to the place named, else the dock.
+    if (next.mode === 'fullscreen' && was.mode !== 'fullscreen') {
+      this.backTo = this.shownNow() ? { mode: was.mode, layout: was.layout } : { mode: startedFullScreenBack(this.hasAttribute('mode') ? was.mode : undefined, this.views), layout: 'conversation' }
+    }
     this.applying = true
     try {
       // A chat that shows keeps showing in a panel or a dock; a folded one stays folded.
@@ -743,7 +752,7 @@ export class DataSquaresChatElement extends FrameElement {
         } else {
           // Only full screen's way back: a chat asks for no other place.
           const back = requestedPlace(msg.mode, this.mode, this.backTo)
-          if (back) this.goTo(back)
+          if (back) this.goTo(this.backToOpened() ?? back)
         }
         break
       case 'ds:view-request':
