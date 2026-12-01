@@ -67,7 +67,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/digisquares/datasquares-embed-react.git"
+    "url": "git+https://github.com/digisquares/datasquares-react.git"
   },
   "keywords": [
     "datasquares",
@@ -80,5 +80,9 @@
     "chatbot",
     "react",
     "web-components"
-  ]
+  ],
+  "homepage": "https://github.com/digisquares/datasquares-react#readme",
+  "bugs": {
+    "url": "https://github.com/digisquares/datasquares-react/issues"
+  }
 }

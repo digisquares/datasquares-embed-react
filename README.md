@@ -17,7 +17,7 @@ npm install @digisquares/datasquares-react
 Or straight from the repository (builds on install via the `prepare` script):
 
 ```sh
-npm install github:digisquares/datasquares-embed-react
+npm install github:digisquares/datasquares-react
 ```
 
 React 18 or 19. The package is ESM; `signEmbedToken` runs on Node 20+, Deno,
