@@ -1,7 +1,8 @@
 {
   "extends": "./tsconfig.json",
   // TypeScript 6 wants the output root said, not inferred: dist/ mirrors src/.
-  "compilerOptions": { "rootDir": "src" },
+  // 0.8.0: compiled code only — no source maps pointing back to src/ (scripts/build.mjs minifies the .js).
+  "compilerOptions": { "rootDir": "src", "sourceMap": false, "declarationMap": false },
   "include": ["src"],
   "exclude": ["tests", "**/*.test.ts", "**/*.test.tsx"]
 }

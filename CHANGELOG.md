@@ -11,16 +11,43 @@
   twice `dockWidth` (840 px at the default 420), or your own `splitWidth`
   (`split-width` on the element); it never covers the window: a quarter of
   it, at least 320 px, stays your page's, and it is never narrower than the
-  side panel. `dockPush` makes room for it as for the side panel. Esc in a
-  docked split closes it as in the side panel.
+  side panel. It is at least 761 px, what both panes need (a 760 px frame and
+  the dock's edge). A window too narrow for that beside its quarter (under
+  about 1080 px) gets the side panel's width: the chat shows the conversation
+  alone, its switch says Side panel, and Split says it needs a wider window.
+  The view stays `split` (`onViewChange`, `ds-view-change`). `dockPush` makes
+  room for it as for the side panel. Esc in a docked split closes it as in the
+  side panel.
 - **Full screen always shows the conversation beside its charts and tables**
   where the window has room for both (the chat page draws it so; on a phone,
   the conversation alone). `layout` stays `conversation` for it.
 - **A Close in every view, whoever draws the launcher.** The chat is told
   `closable` in every place but inline: a panel shows Close where it showed
   Minimize, and with our launcher full screen has a Close that closes the chat
-  to the launcher (`onOpenChange(false)`), back in the place it came from. The
-  loading and error states have a Close in their top right corner (44 px).
+  to the launcher (`onOpenChange(false)`), back in the place it came from,
+  without drawing that place on the way (no `ds-dock-change` for it). The
+  loading and error states have a Close in their top right corner (44 px),
+  where the chat's heading draws its own once it loads, at the same size and
+  strength, so it does not move.
+- **The package ships compiled code only (no source or source maps).** `dist`
+  holds minified ESM, one file per module as before, beside readable `.d.ts`
+  type declarations; `src` is no longer in the package. The entry points
+  (`.`, `./element`, `./server`, `./testing`) are unchanged.
+- The source repository is now github.com/digisquares/datasquares-react.
+
+### Fixed
+
+- **A chat page that loads itself again hears the host again.** After a
+  deploy, the chat page may reload itself (a part of it it can no longer
+  fetch). The new page heard nothing of the host, so it showed no Close, no
+  view switch and no Esc, and full screen kept the person over your page. Now
+  a second `ds:ready` from the same frame (or a second load of it) is a new
+  page: it hears its place, your `texts` and the context again. The chat page
+  also keeps the place it was told for the frame's session, so hosts on 0.7
+  and earlier keep their Close across such a reload.
+- A server render of a chat open in the docked split assumes a 1280 px
+  window, and hydrating it reads the same first: the HTML matches, then the
+  width follows the window.
 
 ### Added
 

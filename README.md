@@ -366,8 +366,12 @@ splits again when there is room. Three named views pair a place with a layout:
 | `fullscreen` | `fullscreen` | the conversation beside the result canvas (0.8: always, where there is room) |
 
 0.8: split is docked on the side panel's edge, under its top, at twice
-`dockWidth` (or `splitWidth`); it never covers the window: a quarter of it, at
-least 320 px, stays your page's. A dock lies over your page unless you make
+`dockWidth` (or `splitWidth`), at least 761 px (both panes); it never covers
+the window: a quarter of it, at least 320 px, stays your page's. In a window
+too narrow for both panes beside that quarter (under about 1080 px), split
+opens at the side panel's width and shows the conversation alone; the chat's
+switch then says Side panel, and Split says it needs a wider window. The view
+is still `split` for your page. A dock lies over your page unless you make
 room for it: `dockPush`, or the `--ds-chat-dock-width` and
 `--ds-chat-dock-side` variables the chat sets on your page's root while a dock
 shows.
@@ -455,7 +459,7 @@ token route, the greeting and the suggested questions.
 | `views` | The views the person may pick in the chat's heading, in order. Not set: no switch, and the chat's own Full screen control as in 0.5. `[]`: neither. |
 | `view`, `defaultView`, `onViewChange` | The view shown (controlled), the first one, and each change (`null`: an inline box or a panel). A `view` wins over `mode` and `layout`. |
 | `layout`, `defaultLayout`, `onLayoutChange` | `conversation` (default) or `split`, for a place of your own (a wide inline box: `mode="inline" layout="split"`). |
-| `splitWidth` | 0.8: the docked split's width in px (default twice `dockWidth`); a quarter of the window, at least 320 px, stays your page's. |
+| `splitWidth` | 0.8: the docked split's width in px (default twice `dockWidth`; at least 761, what both panes need); a quarter of the window, at least 320 px, stays your page's, and a window too narrow for that gets the side panel's width. |
 | `dockSide`, `dockWidth`, `dockTop` | A dock's edge (default `position`'s side, else right), its width in px (default 420), and what it sits under: your top bar's height in px, or the bar itself (a CSS selector, the element, or a ref), whose bottom edge it follows as the page moves (a selector is looked up again, so a bar added after the chat is found). |
 | `dockPush` | An element of your page (a CSS selector, the element, or a ref) whose padding on the dock's side becomes the dock's width while the dock is open, and goes back after, so nothing of your page sits under it. Not on a phone, where the dock takes the whole width. |
 | `onDockChange` | The dock's place while it shows, `{ side, width, top }`, and `null` when it does not: for a layout of your own instead of `dockPush`. |
@@ -900,9 +904,13 @@ Split is now docked beside your page at about twice the side panel's width,
 not over the whole window; Full screen shows the conversation beside its
 charts and tables. A page that made room for the side panel with `dockPush`
 gets room for the split too. Every view has a Close: with our launcher, Close
-in full screen closes the chat to the launcher. Nothing else changes; a page on
-0.7 keeps working with the new chat page (its split still covers the window, and
-its full screen shows the split layout).
+in full screen closes the chat to the launcher. When the chat page reloads
+itself (after a deploy), 0.8 tells it its place, your `texts` and the context
+again; 0.7 does not, and the chat page keeps the place it was told for the
+frame's session instead. The package ships compiled code only: no `src` and
+no source maps; the entry points are as they were. Nothing else changes; a page on 0.7 keeps
+working with the new chat page (its split still covers the window, and its
+full screen shows the split layout).
 
 ## Upgrading from 0.6
 
