@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.8.0
+
+### Changed
+
+- **Split is a docked panel at about double the side panel's width.** The
+  `split` view is `mode="docked"` with `layout="split"` (it covered the
+  window before): on the side panel's edge (`dockSide`), under its top
+  (`dockTop`), full height below it, the page usable beside it. Its width is
+  twice `dockWidth` (840 px at the default 420), or your own `splitWidth`
+  (`split-width` on the element); it never covers the window: a quarter of
+  it, at least 320 px, stays your page's, and it is never narrower than the
+  side panel. `dockPush` makes room for it as for the side panel. Esc in a
+  docked split closes it as in the side panel.
+- **Full screen always shows the conversation beside its charts and tables**
+  where the window has room for both (the chat page draws it so; on a phone,
+  the conversation alone). `layout` stays `conversation` for it.
+- **A Close in every view, whoever draws the launcher.** The chat is told
+  `closable` in every place but inline: a panel shows Close where it showed
+  Minimize, and with our launcher full screen has a Close that closes the chat
+  to the launcher (`onOpenChange(false)`), back in the place it came from. The
+  loading and error states have a Close in their top right corner (44 px).
+
+### Added
+
+- `splitWidth` (`split-width`): the docked split's width in px, clamped as
+  above.
+- `--ds-chat-dock-width` and `--ds-chat-dock-side` on the page's root while a
+  dock (the side panel or the split) shows, for a layout of your own.
+
 ## 0.7.0
 
 ### Added

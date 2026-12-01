@@ -85,6 +85,7 @@ import {
   fullScreenAllowed,
   inkOn,
   layoutForMode,
+  setDockVariables,
   splitWidthOf,
   pushForDock,
   requestedPlace,
@@ -913,8 +914,10 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
     if (dockKey === toldDock.current) return
     toldDock.current = dockKey
     const [edge, width, top] = dockKey.split(':')
+    setDockVariables(toldDock, dockKey ? { side: edge as ChatDock['side'], width: Number(width) } : null)
     callbacks.current.onDockChange?.(dockKey ? { side: edge as ChatDock['side'], width: Number(width), top: Number(top) } : null)
   }, [dockKey])
+  useEffect(() => () => setDockVariables(toldDock, null), [])
   useEffect(
     () => () => {
       if (toldDock.current) callbacks.current.onDockChange?.(null)

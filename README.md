@@ -356,15 +356,21 @@ two ways (`layout`): the conversation alone, or `split`, the conversation on the
 left and the **result canvas** on the right, as in DataSquares' own Split view:
 the latest chart or table large, an earlier one when its card in the
 conversation is chosen, shown as its chart or as its numbers. Split needs room:
-where the chat is narrower than about 830 px it shows the conversation alone,
-and splits again when there is room, so a wide inline box or a wide dock may be
-split too. Three named views pair a place with a layout:
+where the chat is narrower than 760 px it shows the conversation alone, and
+splits again when there is room. Three named views pair a place with a layout:
 
 | `view` | Where | How |
 |---|---|---|
 | `side` | `docked` | the conversation |
-| `fullscreen` | `fullscreen` | the conversation |
-| `split` | `fullscreen` | the conversation beside the result canvas |
+| `split` | `docked`, about twice the side panel's width (0.8) | the conversation beside the result canvas |
+| `fullscreen` | `fullscreen` | the conversation beside the result canvas (0.8: always, where there is room) |
+
+0.8: split is docked on the side panel's edge, under its top, at twice
+`dockWidth` (or `splitWidth`); it never covers the window: a quarter of it, at
+least 320 px, stays your page's. A dock lies over your page unless you make
+room for it: `dockPush`, or the `--ds-chat-dock-width` and
+`--ds-chat-dock-side` variables the chat sets on your page's root while a dock
+shows.
 
 `views` lists the views the person may pick: the chat's heading then has one
 switch with those views (and no other Full screen control). On a phone the
@@ -449,6 +455,7 @@ token route, the greeting and the suggested questions.
 | `views` | The views the person may pick in the chat's heading, in order. Not set: no switch, and the chat's own Full screen control as in 0.5. `[]`: neither. |
 | `view`, `defaultView`, `onViewChange` | The view shown (controlled), the first one, and each change (`null`: an inline box or a panel). A `view` wins over `mode` and `layout`. |
 | `layout`, `defaultLayout`, `onLayoutChange` | `conversation` (default) or `split`, for a place of your own (a wide inline box: `mode="inline" layout="split"`). |
+| `splitWidth` | 0.8: the docked split's width in px (default twice `dockWidth`); a quarter of the window, at least 320 px, stays your page's. |
 | `dockSide`, `dockWidth`, `dockTop` | A dock's edge (default `position`'s side, else right), its width in px (default 420), and what it sits under: your top bar's height in px, or the bar itself (a CSS selector, the element, or a ref), whose bottom edge it follows as the page moves (a selector is looked up again, so a bar added after the chat is found). |
 | `dockPush` | An element of your page (a CSS selector, the element, or a ref) whose padding on the dock's side becomes the dock's width while the dock is open, and goes back after, so nothing of your page sits under it. Not on a phone, where the dock takes the whole width. |
 | `onDockChange` | The dock's place while it shows, `{ side, width, top }`, and `null` when it does not: for a layout of your own instead of `dockPush`. |
@@ -761,6 +768,7 @@ goes in an address.
 | `token-url` | Your token route (or the `getToken` property). |
 | `mode`, `open` | `panel` (default), `inline`, `docked` or `fullscreen`; `open` opens a panel or a dock. The element updates them when the person switches in the chat. |
 | `view`, `views`, `layout` | The view shown (`side`, `fullscreen`, `split`), the views the person may pick (`views="side fullscreen split"`; empty: none), and `conversation` or `split` for a place of your own. |
+| `split-width` | 0.8: the docked split's width in px (as `splitWidth`). |
 | `dock-side`, `dock-width`, `dock-top` | A dock's edge, width (`460` or `460px`), and what it sits under: px, or a CSS selector of your top bar (`dock-top="#app-bar"`). |
 | `dock-push` | A CSS selector of the element to make room in while the dock is open (as `dockPush`). |
 | `launcher` | `launcher="false"`: your page draws its own launcher, and owns the opening: hidden in any view while not `open`, a Close in every view, the Esc rule (0.7). |
@@ -885,6 +893,16 @@ It has `ready` (`ready({ items, item })` speaks as a menu), `itemChange`,
 `resize`, `error` (`error(kind, { code })`), `pageChange`, `pointClick`, `filterChange`, `requestToken`,
 `setState` and `send`, and `commands` and `tokens` to assert on. After `reload()` (a new iframe), call `simulateEmbed` again. Never import it
 in application code: it replaces the frame's window.
+
+## Upgrading from 0.7
+
+Split is now docked beside your page at about twice the side panel's width,
+not over the whole window; Full screen shows the conversation beside its
+charts and tables. A page that made room for the side panel with `dockPush`
+gets room for the split too. Every view has a Close: with our launcher, Close
+in full screen closes the chat to the launcher. Nothing else changes; a page on
+0.7 keeps working with the new chat page (its split still covers the window, and
+its full screen shows the split layout).
 
 ## Upgrading from 0.6
 

@@ -86,6 +86,27 @@ export function startedFullScreenBack(defaultMode: ChatMode | undefined, views: 
   return views?.includes('side') ? 'docked' : 'panel'
 }
 
+/**
+ * 0.8: the dock's place as CSS variables on the page's root, for a layout of the page's own (a dock lies over the page
+ * unless the page makes room: `dockPush`, or these): `--ds-chat-dock-width` (px, 0 when no dock shows) and
+ * `--ds-chat-dock-side` (left or right). The widest dock on the page wins; removed when none shows.
+ */
+const cssDocks = new Map<object, { side: 'left' | 'right'; width: number }>()
+export function setDockVariables(holder: object, dock: { side: 'left' | 'right'; width: number } | null): void {
+  if (typeof document === 'undefined') return
+  if (dock) cssDocks.set(holder, dock)
+  else cssDocks.delete(holder)
+  const root = document.documentElement.style
+  const widest = [...cssDocks.values()].sort((a, b) => b.width - a.width)[0]
+  if (!widest) {
+    root.removeProperty('--ds-chat-dock-width')
+    root.removeProperty('--ds-chat-dock-side')
+    return
+  }
+  root.setProperty('--ds-chat-dock-width', `${widest.width}px`)
+  root.setProperty('--ds-chat-dock-side', widest.side)
+}
+
 /** The default dock width, px. */
 export const DEFAULT_DOCK_WIDTH = 420
 

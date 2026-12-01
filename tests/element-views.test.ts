@@ -424,6 +424,7 @@ describe('<datasquares-chat>: 0.8 split is docked, about twice the side panel', 
     expect(el.mode).toBe('docked')
     expect(boxOf(el).style.width).toBe('920px')
     expect(boxOf(el).style.left).toBe('0px')
+    expect(document.documentElement.style.getPropertyValue('--ds-chat-dock-width')).toBe('920px')
     expect(boxOf(el).style.top).toBe('56px')
     setWidth(1100)
     expect(boxOf(el).style.width).toBe('780px')

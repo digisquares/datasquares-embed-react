@@ -46,6 +46,7 @@ import { DEFAULT_LOAD_TIMEOUT_MS, FrameChannel, TokenShapeError, type EmbedError
 import { DEFAULT_TEXTS, boundedTexts, errorText, keyboardIsOurs, setTextsCommand, textsOf, type ChatTexts } from './chat-host.js'
 import {
   DEFAULT_DOCK_WIDTH,
+  setDockVariables,
   splitWidthOf,
   dockStyle,
   dockTopOf,
@@ -972,6 +973,7 @@ export class DataSquaresChatElement extends FrameElement {
     const key = dock ? `${dock.side}:${dock.width}:${dock.top}` : ''
     if (key === this.dockSent) return
     this.dockSent = key
+    setDockVariables(this, dock ? { side: dock.side, width: dock.width } : null)
     this.emit('ds-dock-change', { dock })
   }
 

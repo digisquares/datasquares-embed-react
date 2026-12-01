@@ -713,11 +713,15 @@ describe('0.8: split is a docked panel about twice the side panel\'s width', () 
     expect(box().style.bottom).toBe('0px')
     expect(main.style.paddingLeft).toBe('920px')
     expect(onDockChange).toHaveBeenLastCalledWith({ side: 'left', width: 920, top: 56 })
+    // The dock's width as CSS variables on the page's root, for a layout of the page's own.
+    expect(document.documentElement.style.getPropertyValue('--ds-chat-dock-width')).toBe('920px')
+    expect(document.documentElement.style.getPropertyValue('--ds-chat-dock-side')).toBe('left')
     act(() => setWidth(1100))
     expect(box().style.width).toBe('780px')
     // Full screen is the whole window, as before.
     act(() => ref.current!.setView('fullscreen'))
     expect(box().style.inset).toBe('0')
+    expect(document.documentElement.style.getPropertyValue('--ds-chat-dock-width')).toBe('')
     main.remove()
   })
 
