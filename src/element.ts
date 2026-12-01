@@ -41,7 +41,7 @@ import {
   type EmbedOutMessage,
   type EmbedState,
 } from './protocol.js'
-import { buildChatUrl, buildEmbedUrl, buildSessionEmbedUrl, embedOrigin, type EmbedFont, type EmbedMenuLayout } from './urls.js'
+import { buildChatUrl, buildEmbedUrl, buildSessionEmbedUrl, embedOrigin, type ChatDownload, type EmbedFont, type EmbedMenuLayout } from './urls.js'
 import { DEFAULT_LOAD_TIMEOUT_MS, FrameChannel, type EmbedError, type EmbedStatus } from './frame-channel.js'
 import { DEFAULT_TEXTS, boundedTexts, errorText, keyboardIsOurs, setTextsCommand, textsOf, type ChatTexts } from './chat-host.js'
 import {
@@ -259,7 +259,7 @@ abstract class FrameElement extends ElementBase {
 
 // ─── <datasquares-chat> ─────────────────────────────────────────────────────────────────────────────────────────────
 
-const CHAT_URL_ATTRIBUTES = ['base-url', 'theme', 'primary-color', 'logo-url', 'background', 'font', 'scope', 'item', 'standalone', 'chat-title', 'greeting', 'placeholder', 'suggestions', 'conversation']
+const CHAT_URL_ATTRIBUTES = ['base-url', 'theme', 'primary-color', 'logo-url', 'background', 'font', 'scope', 'item', 'standalone', 'chat-title', 'greeting', 'placeholder', 'suggestions', 'conversation', 'downloads']
 const CHAT_LAST_WINS: ReadonlySet<EmbedInMessage['type']> = new Set(['ds:set-mode', 'ds:open-conversation', 'ds:new-conversation', 'ds:set-context'])
 const CHAT_MODES: ReadonlySet<string> = new Set(['inline', 'panel', 'docked', 'fullscreen'])
 const SPARKLE =
@@ -723,6 +723,8 @@ export class DataSquaresChatElement extends FrameElement {
       placeholder: this.getAttribute('placeholder') ?? undefined,
       suggestions: suggestionsOf(this.getAttribute('suggestions')),
       conversation: this.getAttribute('conversation') ?? undefined,
+      // 0.7: `downloads="false"` offers none; `downloads="pdf"` (a list: "xlsx pdf") narrows what the app allows.
+      downloads: ((v) => (v === null ? undefined : v.trim() === 'false' || v.trim() === '' ? false : (v.split(/[\s,]+/) as ChatDownload[])))(this.getAttribute('downloads')),
     })
   }
 

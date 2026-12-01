@@ -73,7 +73,7 @@ import {
   type EmbedMenuItem,
   type EmbedOutMessage,
 } from './protocol.js'
-import { buildChatUrl, embedOrigin as originOf, type EmbedFont } from './urls.js'
+import { buildChatUrl, embedOrigin as originOf, type ChatDownload, type EmbedFont } from './urls.js'
 import { DEV, isInsecureRemote, warnOnce } from './dev.js'
 import { boundedTexts, errorText, keyboardIsOurs, setTextsCommand, type ChatTexts } from './chat-host.js'
 import { ChatState } from './ChatState.js'
@@ -244,6 +244,12 @@ export interface DataSquaresChatProps {
   texts?: ChatTexts
   /** 0.7: who the chat is for (any text, such as the signed-in person's id): when it changes, the chat starts from nothing with a new token. */
   identity?: string
+  /**
+   * 0.7: the downloads offered on each chart and table ("Download as Excel", "Download as PDF"), within what the embed app
+   * allows — it can only narrow: `false` offers none, `['pdf']` only PDF. Not set: what the app allows (off unless its
+   * administrator turned downloads on).
+   */
+  downloads?: false | readonly ChatDownload[]
   /** 0.6: `docked`: the edge it docks to (default: `position`'s side, else right). */
   dockSide?: 'left' | 'right'
   /** 0.6: `docked`: its width in px (default 420; never more than the window, all of it on a phone). */
@@ -596,10 +602,15 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
   }, [shown])
 
   const suggestionsKey = (suggestions ?? []).join('\u0000')
+  const downloadsKey = props.downloads === undefined ? undefined : props.downloads === false ? 'none' : [...props.downloads].join(',')
   const src = useMemo(
-    () => buildChatUrl({ baseUrl, theme, primaryColor, logoUrl, background, font, scope, item, standalone, title, greeting, placeholder, suggestions, conversation }),
+    () =>
+      buildChatUrl({
+        baseUrl, theme, primaryColor, logoUrl, background, font, scope, item, standalone, title, greeting, placeholder, suggestions, conversation,
+        downloads: downloadsKey === undefined ? undefined : downloadsKey === 'none' ? false : (downloadsKey.split(',') as ChatDownload[]),
+      }),
     // `suggestions` by its contents (suggestionsKey), not its identity.
-    [baseUrl, theme, primaryColor, logoUrl, background, font, scope, item, standalone, title, greeting, placeholder, suggestionsKey, conversation],
+    [baseUrl, theme, primaryColor, logoUrl, background, font, scope, item, standalone, title, greeting, placeholder, suggestionsKey, conversation, downloadsKey],
   )
 
   const onMessage = (msg: EmbedOutMessage) => {

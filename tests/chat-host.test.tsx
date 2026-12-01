@@ -389,3 +389,16 @@ describe('nothing named: every opening starts narrow (the owner, 1 Dec)', () => 
     expect(place()).toBe('fullscreen conversation')
   })
 })
+
+describe('downloads (row 245)', () => {
+  it('the host can only narrow: false offers none, a list names the formats; not set, the app decides; the frame may download', () => {
+    const { rerender } = render(<DataSquaresChat baseUrl={BASE} getToken={getToken} defaultMode="inline" />)
+    expect(new URL(frame().src).searchParams.has('downloads')).toBe(false)
+    // No sandbox: a download from the frame is the browser's own (a sandbox would need allow-downloads).
+    expect(frame().hasAttribute('sandbox')).toBe(false)
+    rerender(<DataSquaresChat baseUrl={BASE} getToken={getToken} defaultMode="inline" downloads={false} />)
+    expect(new URL(frame().src).searchParams.get('downloads')).toBe('none')
+    rerender(<DataSquaresChat baseUrl={BASE} getToken={getToken} defaultMode="inline" downloads={['pdf', 'csv' as never, 'pdf']} />)
+    expect(new URL(frame().src).searchParams.get('downloads')).toBe('pdf')
+  })
+})

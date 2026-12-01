@@ -165,3 +165,17 @@ describe('<datasquares-chat>: nothing named, every opening starts narrow', () =>
     expect(el.view).toBe('split')
   })
 })
+
+describe('<datasquares-chat> downloads (row 245)', () => {
+  it('downloads="false" offers none; a list narrows; not set, the app decides', () => {
+    const none = chat({ mode: 'inline', downloads: 'false' })
+    expect(new URL(frameOf(none)!.src).searchParams.get('downloads')).toBe('none')
+    const pdf = chat({ mode: 'inline', downloads: 'pdf' })
+    expect(new URL(frameOf(pdf)!.src).searchParams.get('downloads')).toBe('pdf')
+    const both = chat({ mode: 'inline', downloads: 'xlsx pdf' })
+    expect(new URL(frameOf(both)!.src).searchParams.get('downloads')).toBe('xlsx,pdf')
+    const app = chat({ mode: 'inline' })
+    expect(new URL(frameOf(app)!.src).searchParams.has('downloads')).toBe(false)
+    expect(frameOf(app)!.hasAttribute('sandbox')).toBe(false)
+  })
+})

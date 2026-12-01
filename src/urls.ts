@@ -114,6 +114,24 @@ export interface ChatUrlOptions {
   suggestions?: readonly string[]
   /** One of the person's earlier conversations to open (its id). */
   conversation?: string
+  /**
+   * 0.7: the downloads the chat may offer of a result, within what the embed app allows (it can only narrow): `false`,
+   * none; a list of `xlsx` and `pdf`. Not set: what the app allows.
+   */
+  downloads?: false | readonly ChatDownload[]
+}
+
+/** A result's download: Excel or PDF. */
+export type ChatDownload = 'xlsx' | 'pdf'
+
+/** The downloads named, from untrusted input: the known ones, each once. */
+export function chatDownloadsOf(value: unknown): false | ChatDownload[] | undefined {
+  if (value === undefined || value === null) return undefined
+  if (value === false) return false
+  if (!Array.isArray(value)) return undefined
+  const out: ChatDownload[] = []
+  for (const v of value) if ((v === 'xlsx' || v === 'pdf') && !out.includes(v)) out.push(v)
+  return out
 }
 
 /**
@@ -138,5 +156,7 @@ export function buildChatUrl(opts: ChatUrlOptions): string {
   set('placeholder', opts.placeholder)
   for (const s of (opts.suggestions ?? []).slice(0, 4)) if (s.trim()) url.searchParams.append('suggestion', s)
   set('conversation', opts.conversation)
+  const downloads = chatDownloadsOf(opts.downloads)
+  if (downloads !== undefined) url.searchParams.set('downloads', downloads === false || downloads.length === 0 ? 'none' : downloads.join(','))
   return url.toString()
 }
