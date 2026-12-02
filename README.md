@@ -960,6 +960,15 @@ element; `host-theme-root` on `<datasquares-chat>`). Colours are sent as
 `rgb()`, a faint one laid over what is under it; a text colour is sent only with
 the background it was read on.
 
+When your page changes its look, the chat reads it again once the change has
+settled: where the element it reads fades its colours (a CSS `transition` on
+`color`, `background-color` or the colour variables they come from), at the
+end of that fade (its `transitionend`, waited for up to 10 seconds; where the
+browser cannot say whether a fade still runs, after its longest colour
+transition, at most 2 seconds), with one theme message for the change. Better still, name an element whose
+colours do not animate (`hostThemeRoot="body"`, say, when only your shell
+fades): the chat then follows your page at once.
+
 Each token falls back to the embed app's look (Administration: its primary,
 surface, text, quieter text and line colours, drawn in the mode they suit).
 With no `theme`, the chat's loading and error states take the look the chat
@@ -990,6 +999,13 @@ is told only if that fails too. The load timer runs to the chat's `ds:ready`.
 A prepared chat belongs to its mounted component: one that is unmounted and
 mounted again (a route change in a single-page app) prepares again, so mount
 the chat once, above your routes, and pass it `context` as the page changes.
+
+Preparing takes a few seconds (about 4 against a local server). A person who
+presses your button sooner than that after first reaching it still waits for
+the rest. To start earlier, point `prepareOn` at something they reach before
+the button: the bar or menu that holds it, or the part of your page they look
+at first (a selector, an element or a ref); or call `chat.prepare()` when your
+page knows they are heading for it.
 
 ### On a phone, and in full screen (0.9.0)
 

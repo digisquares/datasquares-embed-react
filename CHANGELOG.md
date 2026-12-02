@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.9.1
+
+### Fixed
+
+- **`theme="host"` on a page that fades its colours.** A page whose colours
+  change with a CSS transition (`transition-property: color, background-color;
+  transition-duration: 0.3s`, Tailwind's `transition-colors duration-300`) was
+  read halfway through: the chat got the new dark mode with colours from the
+  start of the fade, one step behind. The chat now reads again once the fade
+  has ended, on its `transitionend`: a fade that starts late (your page busy
+  after the change) or runs long is waited for, up to 10 seconds from the
+  change. Where the browser cannot say whether a fade still runs, it reads
+  after the longest colour transition, delay included, at most 2 seconds. A
+  fade of colour variables (`@property --bg`) counts too; a page whose colours
+  do not fade, borders aside, is read at once. One theme message per change,
+  no reload; your page's styles are never touched. Naming an element whose
+  colours do not animate (`hostThemeRoot`) follows your page at once.
+
+### Docs
+
+- With `prepare="intent"`, a person who presses within the few seconds
+  preparing takes still waits for the rest; point `prepareOn` at something
+  reached earlier, or call `prepare()`.
+
 ## 0.9.0
 
 Minor, not a patch: on a phone every docked or full screen view now shows as

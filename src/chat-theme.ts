@@ -218,19 +218,109 @@ export function readHostTheme(doc: Document, primaryVariable = '--primary', star
 }
 
 /**
+ * The colour properties a host may fade: a transition of one of these delays the read until it ends. A custom
+ * property counts too (a page may fade registered colour variables, `@property --bg`, that its colours are drawn from).
+ */
+const COLOUR_PROPERTY = /^(all|color|background|background-color|border-color|--.+)$/
+/** The longest the timer waits for a fade, where the browser cannot say whether one still runs. */
+export const SETTLE_CAP_MS = 2000
+/** Where it can say: the longest a fade still running is waited for, from the first change. */
+export const SETTLE_HARD_CAP_MS = 10_000
+
+const seconds = (v: string) => {
+  const n = Number.parseFloat(v)
+  return Number.isFinite(n) ? (v.trim().endsWith('ms') ? n : n * 1000) : 0
+}
+
+/** How long the colours of `el` take to settle after a change: its longest colour transition, delay included (ms). */
+export function colourTransitionMs(view: Window, el: Element): number {
+  const cs = view.getComputedStyle(el)
+  const props = (cs.transitionProperty || '').split(',').map((p) => p.trim())
+  const durations = (cs.transitionDuration || '0s').split(',')
+  const delays = (cs.transitionDelay || '0s').split(',')
+  let longest = 0
+  props.forEach((p, i) => {
+    if (!COLOUR_PROPERTY.test(p)) return
+    const ms = seconds(durations[i % durations.length]!) + seconds(delays[i % delays.length]!)
+    if (ms > longest) longest = ms
+  })
+  return longest
+}
+
+/** Whether a colour transition still runs on one of `els` (null where the browser cannot say). */
+function fading(els: Element[]): boolean | null {
+  if (!els.every((el) => typeof (el as Element & { getAnimations?: unknown }).getAnimations === 'function')) return null
+  return els.some((el) =>
+    el.getAnimations().some((a) => {
+      const property = (a as Animation & { transitionProperty?: string }).transitionProperty
+      return property !== undefined && COLOUR_PROPERTY.test(property) && a.playState === 'running'
+    }),
+  )
+}
+
+/**
  * Follows the host page's look (the classes, data-theme and style of the element the chat reads and of each of its
- * ancestors, and the system's dark mode); returns the stop.
+ * ancestors, and the system's dark mode); returns the stop. 0.9.1: a page that fades its colours (a CSS transition on
+ * them, or on colour variables it draws them from) is read once the fade has ended — on its `transitionend`; where the
+ * browser cannot say whether a fade still runs, after its longest colour transition (capped at `SETTLE_CAP_MS`); where it
+ * can, a fade still running is waited for up to `SETTLE_HARD_CAP_MS` from the first change — not halfway through it:
+ * one call of `onChange` per settled change, the host's styles untouched.
  */
 export function watchHostTheme(doc: Document, onChange: () => void, start?: Element | null): () => void {
-  const changes = typeof MutationObserver === 'function' ? new MutationObserver(onChange) : null
+  const chain = upFrom(doc, start)
+  if (doc.body && !chain.includes(doc.body)) chain.push(doc.body)
+  const view = doc.defaultView
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let waiting = false
+  let since = 0
+  const settled = () => {
+    clearTimeout(timer)
+    timer = undefined
+    waiting = false
+    onChange()
+  }
+  // The timer's turn: a fade that began late (the page busy until its next frame) or outlasts the timer is still
+  // running: its transitionend reads it, or the hard cap.
+  const due = () => {
+    if (fading(chain) === true && Date.now() - since < SETTLE_HARD_CAP_MS) timer = setTimeout(due, 100)
+    else settled()
+  }
+  const changed = () => {
+    let wait = view ? Math.min(SETTLE_CAP_MS, Math.max(...chain.map((el) => colourTransitionMs(view, el)))) : 0
+    // Nothing it reads is fading (a border-only fade, colour entries overridden by a later `all 0s`): read now.
+    if (wait > 0 && fading(chain) === false) wait = 0
+    if (wait <= 0) {
+      if (!waiting) settled()
+      return
+    }
+    // A change during a fade starts the wait again: the read is of where the last change ends.
+    if (!waiting) since = Date.now()
+    waiting = true
+    clearTimeout(timer)
+    timer = setTimeout(due, wait + 50)
+  }
+  const ended = (e: Event) => {
+    if (!waiting || !chain.includes(e.target as Element)) return
+    const property = (e as TransitionEvent).propertyName
+    if (property && !COLOUR_PROPERTY.test(property)) return
+    // Another colour still fading (where the browser can say): wait for it, or for the timer.
+    if (fading(chain) === true) return
+    clearTimeout(timer)
+    timer = setTimeout(settled, 0)
+  }
+  const changes = typeof MutationObserver === 'function' ? new MutationObserver(changed) : null
   const options = { attributes: true, attributeFilter: ['class', 'style', 'data-theme', 'data-mode'] }
-  for (const el of upFrom(doc, start)) changes?.observe(el, options)
-  if (doc.body) changes?.observe(doc.body, options)
+  for (const el of chain) changes?.observe(el, options)
+  doc.addEventListener('transitionend', ended, true)
+  doc.addEventListener('transitioncancel', ended, true)
   const media = typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null
-  media?.addEventListener?.('change', onChange)
+  media?.addEventListener?.('change', changed)
   return () => {
     changes?.disconnect()
-    media?.removeEventListener?.('change', onChange)
+    clearTimeout(timer)
+    doc.removeEventListener('transitionend', ended, true)
+    doc.removeEventListener('transitioncancel', ended, true)
+    media?.removeEventListener?.('change', changed)
   }
 }
 
