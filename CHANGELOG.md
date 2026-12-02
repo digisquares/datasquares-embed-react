@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.9.1
+
+### Fixed
+
+- **`theme="host"` on a page that fades its colours.** A page whose colours
+  change with a CSS transition (`transition: color, background-color 0.3s`)
+  was read halfway through: the chat got the new dark mode with the old
+  background and text, one step behind. The chat now reads again once the fade
+  has ended (its `transitionend`, or after its longest colour transition,
+  delay included, at most 2 seconds), with one theme message per change and no
+  reload; your page's styles are never touched. Naming an element whose colours
+  do not animate (`hostThemeRoot`) still follows your page at once.
+
+### Docs
+
+- With `prepare="intent"`, a person who presses within the few seconds
+  preparing takes still waits for the rest; point `prepareOn` at something
+  reached earlier, or call `prepare()`.
+
 ## 0.9.0
 
 Minor, not a patch: on a phone every docked or full screen view now shows as
