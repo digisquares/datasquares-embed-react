@@ -5,13 +5,18 @@
 ### Fixed
 
 - **`theme="host"` on a page that fades its colours.** A page whose colours
-  change with a CSS transition (`transition: color, background-color 0.3s`)
-  was read halfway through: the chat got the new dark mode with the old
-  background and text, one step behind. The chat now reads again once the fade
-  has ended (its `transitionend`, or after its longest colour transition,
-  delay included, at most 2 seconds), with one theme message per change and no
-  reload; your page's styles are never touched. Naming an element whose colours
-  do not animate (`hostThemeRoot`) still follows your page at once.
+  change with a CSS transition (`transition-property: color, background-color;
+  transition-duration: 0.3s`, Tailwind's `transition-colors duration-300`) was
+  read halfway through: the chat got the new dark mode with colours from the
+  start of the fade, one step behind. The chat now reads again once the fade
+  has ended, on its `transitionend`: a fade that starts late (your page busy
+  after the change) or runs long is waited for, up to 10 seconds from the
+  change. Where the browser cannot say whether a fade still runs, it reads
+  after the longest colour transition, delay included, at most 2 seconds. A
+  fade of colour variables (`@property --bg`) counts too; a page whose colours
+  do not fade, borders aside, is read at once. One theme message per change,
+  no reload; your page's styles are never touched. Naming an element whose
+  colours do not animate (`hostThemeRoot`) follows your page at once.
 
 ### Docs
 

@@ -5,12 +5,12 @@
  * dark, laid over the host page's own look with theme="host", which follows the host's dark mode live; the chat hears
  * them (ds:set-theme), and its loading and error states take them.
  */
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, cleanup, screen, act } from '@testing-library/react'
 import { DataSquaresChat } from '../src/DataSquaresChat.js'
 import '../src/element.js'
 import type { DataSquaresChatElement } from '../src/element.js'
-import { SETTLE_CAP_MS, colourOfVariable, colourTransitionMs, hostIsDark, hostThemeStart, isCssColour, readHostTheme, themeTokensOf, tokensFor } from '../src/chat-theme.js'
+import { SETTLE_CAP_MS, SETTLE_HARD_CAP_MS, colourOfVariable, colourTransitionMs, hostIsDark, hostThemeStart, isCssColour, readHostTheme, themeTokensOf, tokensFor } from '../src/chat-theme.js'
 import { simulateChat } from '../src/testing.js'
 
 const BASE = 'https://app.datasquares.ai'
@@ -159,6 +159,94 @@ describe('theme="host"', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  describe('0.9.1: where the browser can say whether a fade still runs', () => {
+    let running = false
+    const fade = { transitionProperty: 'background-color', playState: 'running' } as unknown as Animation
+    const setup = async () => {
+      const shell = document.createElement('div')
+      shell.style.backgroundColor = 'rgb(255, 255, 255)'
+      shell.style.color = 'rgb(17, 24, 39)'
+      shell.style.transitionProperty = 'color, background-color'
+      shell.style.transitionDuration = '0.3s'
+      document.body.append(shell)
+      render(<DataSquaresChat baseUrl={BASE} getToken={getToken} defaultMode="inline" theme="host" hostThemeRoot={shell} />)
+      const chat = simulateChat(frame())
+      chat.ready()
+      return { shell, chat, before: themes(chat).length }
+    }
+    const toDark = (shell: HTMLElement) => {
+      document.documentElement.classList.add('dark')
+      shell.style.backgroundColor = 'rgb(11, 18, 32)'
+      shell.style.color = 'rgb(226, 232, 240)'
+    }
+    beforeEach(() => {
+      running = false
+      ;(Element.prototype as Element & { getAnimations?: () => Animation[] }).getAnimations = () => (running ? [fade] : [])
+      vi.useFakeTimers()
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+      delete (Element.prototype as { getAnimations?: unknown }).getAnimations
+    })
+
+    it('a fade that starts late or outlasts the timer is read on its transitionend, once, with the final colours', async () => {
+      const { shell, chat, before } = await setup()
+      running = true
+      await act(async () => {
+        toDark(shell)
+        await Promise.resolve()
+      })
+      await act(async () => {
+        vi.advanceTimersByTime(1500)
+      })
+      expect(themes(chat).length).toBe(before)
+      running = false
+      await act(async () => {
+        const end = new Event('transitionend', { bubbles: true })
+        Object.defineProperty(end, 'propertyName', { value: 'background-color' })
+        shell.dispatchEvent(end)
+        vi.advanceTimersByTime(1)
+      })
+      expect(themes(chat).length).toBe(before + 1)
+      expect(themes(chat).at(-1)).toMatchObject({ dark: true, tokens: { background: 'rgb(11, 18, 32)', text: 'rgb(226, 232, 240)' } })
+    })
+
+    it('a fade that never ends is read at the hard cap from the first change', async () => {
+      const { shell, chat, before } = await setup()
+      running = true
+      await act(async () => {
+        toDark(shell)
+        await Promise.resolve()
+      })
+      await act(async () => {
+        vi.advanceTimersByTime(SETTLE_HARD_CAP_MS - 500)
+      })
+      expect(themes(chat).length).toBe(before)
+      await act(async () => {
+        vi.advanceTimersByTime(1000)
+      })
+      expect(themes(chat).length).toBe(before + 1)
+    })
+
+    it('nothing it reads is fading (a transition declared, none running): read at once', async () => {
+      const { shell, chat, before } = await setup()
+      await act(async () => {
+        toDark(shell)
+        await Promise.resolve()
+      })
+      expect(themes(chat).length).toBe(before + 1)
+      expect(themes(chat).at(-1)).toMatchObject({ dark: true, tokens: { background: 'rgb(11, 18, 32)' } })
+    })
+  })
+
+  it('0.9.1: a fade of colour variables (@property) counts as a fade', () => {
+    const el = document.createElement('div')
+    document.body.append(el)
+    el.style.transitionProperty = '--bg, --fg'
+    el.style.transitionDuration = '0.3s'
+    expect(colourTransitionMs(window, el)).toBe(300)
   })
 
   it('0.9.1: the fade is read from the computed transition, capped; a page without one is read at once', () => {

@@ -962,9 +962,10 @@ the background it was read on.
 
 When your page changes its look, the chat reads it again once the change has
 settled: where the element it reads fades its colours (a CSS `transition` on
-`color` or `background-color`), at the end of that fade (its
-`transitionend`, or after its longest colour transition, at most 2 seconds),
-with one theme message for the change. Better still, name an element whose
+`color`, `background-color` or the colour variables they come from), at the
+end of that fade (its `transitionend`, waited for up to 10 seconds; where the
+browser cannot say whether a fade still runs, after its longest colour
+transition, at most 2 seconds), with one theme message for the change. Better still, name an element whose
 colours do not animate (`hostThemeRoot="body"`, say, when only your shell
 fades): the chat then follows your page at once.
 

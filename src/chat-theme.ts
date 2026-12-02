@@ -217,10 +217,15 @@ export function readHostTheme(doc: Document, primaryVariable = '--primary', star
   return { dark: darkMark(doc, start) ?? (lightness !== null ? lightness < 0.45 : systemDark()), tokens }
 }
 
-/** The colour properties a host may fade: a transition of one of these delays the read until it ends. */
-const COLOUR_PROPERTY = /^(all|color|background|background-color|border-color)$/
-/** The longest a fade is waited for (a page with a very long transition is read after this). */
+/**
+ * The colour properties a host may fade: a transition of one of these delays the read until it ends. A custom
+ * property counts too (a page may fade registered colour variables, `@property --bg`, that its colours are drawn from).
+ */
+const COLOUR_PROPERTY = /^(all|color|background|background-color|border-color|--.+)$/
+/** The longest the timer waits for a fade, where the browser cannot say whether one still runs. */
 export const SETTLE_CAP_MS = 2000
+/** Where it can say: the longest a fade still running is waited for, from the first change. */
+export const SETTLE_HARD_CAP_MS = 10_000
 
 const seconds = (v: string) => {
   const n = Number.parseFloat(v)
@@ -256,8 +261,10 @@ function fading(els: Element[]): boolean | null {
 /**
  * Follows the host page's look (the classes, data-theme and style of the element the chat reads and of each of its
  * ancestors, and the system's dark mode); returns the stop. 0.9.1: a page that fades its colours (a CSS transition on
- * them) is read once the fade has ended — on its `transitionend`, or after its longest colour transition (capped at
- * `SETTLE_CAP_MS`) — not halfway through it: one call of `onChange` per settled change, the host's styles untouched.
+ * them, or on colour variables it draws them from) is read once the fade has ended — on its `transitionend`; where the
+ * browser cannot say whether a fade still runs, after its longest colour transition (capped at `SETTLE_CAP_MS`); where it
+ * can, a fade still running is waited for up to `SETTLE_HARD_CAP_MS` from the first change — not halfway through it:
+ * one call of `onChange` per settled change, the host's styles untouched.
  */
 export function watchHostTheme(doc: Document, onChange: () => void, start?: Element | null): () => void {
   const chain = upFrom(doc, start)
@@ -265,22 +272,32 @@ export function watchHostTheme(doc: Document, onChange: () => void, start?: Elem
   const view = doc.defaultView
   let timer: ReturnType<typeof setTimeout> | undefined
   let waiting = false
+  let since = 0
   const settled = () => {
     clearTimeout(timer)
     timer = undefined
     waiting = false
     onChange()
   }
+  // The timer's turn: a fade that began late (the page busy until its next frame) or outlasts the timer is still
+  // running: its transitionend reads it, or the hard cap.
+  const due = () => {
+    if (fading(chain) === true && Date.now() - since < SETTLE_HARD_CAP_MS) timer = setTimeout(due, 100)
+    else settled()
+  }
   const changed = () => {
-    const wait = view ? Math.min(SETTLE_CAP_MS, Math.max(...chain.map((el) => colourTransitionMs(view, el)))) : 0
+    let wait = view ? Math.min(SETTLE_CAP_MS, Math.max(...chain.map((el) => colourTransitionMs(view, el)))) : 0
+    // Nothing it reads is fading (a border-only fade, colour entries overridden by a later `all 0s`): read now.
+    if (wait > 0 && fading(chain) === false) wait = 0
     if (wait <= 0) {
       if (!waiting) settled()
       return
     }
     // A change during a fade starts the wait again: the read is of where the last change ends.
+    if (!waiting) since = Date.now()
     waiting = true
     clearTimeout(timer)
-    timer = setTimeout(settled, wait + 50)
+    timer = setTimeout(due, wait + 50)
   }
   const ended = (e: Event) => {
     if (!waiting || !chain.includes(e.target as Element)) return
