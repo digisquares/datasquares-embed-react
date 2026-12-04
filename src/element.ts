@@ -41,7 +41,7 @@ import {
   type EmbedOutMessage,
   type EmbedState,
 } from './protocol.js'
-import { buildChatUrl, buildEmbedUrl, buildSessionEmbedUrl, chatDownloadsOf, chatDownloadsProblem, type ChatDownload, embedOrigin, type EmbedFont, type EmbedMenuLayout } from './urls.js'
+import { buildChatUrl, buildEmbedUrl, buildSessionEmbedUrl, chatDownloadsOf, chatDownloadsProblem, type AssistantFace, type ChatDownload, embedOrigin, type EmbedFont, type EmbedMenuLayout } from './urls.js'
 import { DEFAULT_LOAD_TIMEOUT_MS, FrameChannel, TokenShapeError, type EmbedError, type EmbedStatus } from './frame-channel.js'
 import { DEFAULT_TEXTS, STATE_CLOSE, boundedTexts, errorText, inertBeside, keyboardIsOurs, lockPageScroll, whenIdle, setTextsCommand, textsOf, type ChatTexts } from './chat-host.js'
 import { contrastProblem, frameLookOf, hostIsDark, hostThemeStart, mergeTokens, readHostTheme, recallFrameLook, rememberFrameLook, setThemeCommand, tokensFor, watchHostTheme, type ChatThemeSetting, type ChatThemeTokens, type FrameLook } from './chat-theme.js'
@@ -290,7 +290,7 @@ abstract class FrameElement extends ElementBase {
 
 // ─── <datasquares-chat> ─────────────────────────────────────────────────────────────────────────────────────────────
 
-const CHAT_URL_ATTRIBUTES = ['base-url', 'theme', 'primary-color', 'logo-url', 'background', 'font', 'scope', 'item', 'standalone', 'chat-title', 'greeting', 'placeholder', 'suggestions', 'conversation', 'downloads']
+const CHAT_URL_ATTRIBUTES = ['base-url', 'theme', 'primary-color', 'logo-url', 'background', 'font', 'scope', 'item', 'standalone', 'chat-title', 'greeting', 'placeholder', 'suggestions', 'conversation', 'downloads', 'assistant-name', 'assistant-face']
 const CHAT_LAST_WINS: ReadonlySet<EmbedInMessage['type']> = new Set(['ds:set-mode', 'ds:open-conversation', 'ds:new-conversation', 'ds:set-context'])
 const CHAT_MODES: ReadonlySet<string> = new Set(['inline', 'panel', 'docked', 'fullscreen'])
 const SPARKLE =
@@ -336,7 +336,7 @@ const placeOf = (m: string | null): ChatPlaceBefore['mode'] => (m === 'inline' |
  * `dock-width` (px, default 420), `dock-top` (px, or a CSS selector of the bar to sit under), `dock-push` (a CSS
  * selector of the element to make room in), `scope`, `item`,
  * `standalone` (the analyst alone), `chat-title`, `greeting`, `placeholder`, `suggestions` (a JSON array, or one a
- * line), `conversation`, `theme`, `primary-color`, `logo-url`, `background`, `font`, `launcher-label`, `position`
+ * line), `conversation`, `assistant-name`, `assistant-face` (`none`, `sparkle` or a drawn character), `theme`, `primary-color`, `logo-url`, `background`, `font`, `launcher-label`, `position`
  * (`bottom-right`, `bottom-left`), `panel-width`, `panel-height`, `height` (inline), `z-index`, `load-timeout`,
  * `frame-title`, `follows` (a `<datasquares-embed>`'s id). Properties: `getToken`, `context`, `standalone`, `mode`,
  * `layout`, `view`, `views`, `open`, `status`, `error`. Methods: `ask`, `newConversation`, `openConversation`,
@@ -955,6 +955,8 @@ export class DataSquaresChatElement extends FrameElement {
       placeholder: this.getAttribute('placeholder') ?? undefined,
       suggestions: suggestionsOf(this.getAttribute('suggestions')),
       conversation: this.getAttribute('conversation') ?? undefined,
+      assistantName: this.getAttribute('assistant-name') ?? undefined,
+      assistantFace: (this.getAttribute('assistant-face') as AssistantFace | null) ?? undefined,
       // 0.7: `downloads="none"` (or "false") offers none; `downloads="pdf"` (a list: "xlsx pdf") narrows what the app allows.
       downloads: this.downloadsNamed(),
     })

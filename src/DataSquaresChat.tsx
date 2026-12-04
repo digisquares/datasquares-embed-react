@@ -73,7 +73,7 @@ import {
   type EmbedMenuItem,
   type EmbedOutMessage,
 } from './protocol.js'
-import { buildChatUrl, chatDownloadsOf, chatDownloadsProblem, embedOrigin as originOf, type ChatDownload, type EmbedFont } from './urls.js'
+import { buildChatUrl, chatDownloadsOf, chatDownloadsProblem, embedOrigin as originOf, type AssistantFace, type ChatDownload, type EmbedFont } from './urls.js'
 import { DEV, isInsecureRemote, warnOnce } from './dev.js'
 import { boundedTexts, errorText, inertBeside, keyboardIsOurs, lockPageScroll, whenIdle, setTextsCommand, type ChatTexts } from './chat-host.js'
 import { contrastProblem, frameLookOf, hostIsDark, hostThemeStart, mergeTokens, readHostTheme, recallFrameLook, rememberFrameLook, setThemeCommand, tokensFor, watchHostTheme, type ChatThemeSetting, type ChatThemeTokens, type FrameLook } from './chat-theme.js'
@@ -311,6 +311,16 @@ export interface DataSquaresChatProps {
   /** One of the person's earlier conversations to open first (its id, from `onConversationChange`). */
   conversation?: string
   /**
+   * 0.10: the assistant's name over its answers, the empty chat and the question box, in place of the embed app's (24
+   * characters at most, with a letter or a digit; a name the chat cannot show leaves the app's).
+   */
+  assistantName?: string
+  /**
+   * 0.10: the assistant's face, in place of the embed app's: `'none'`, `'sparkle'` (DataSquares' AI mark) or one of the
+   * drawn characters (`ASSISTANT_CHARACTERS`). Every face but the sparkle carries a small sparkle, which marks the AI.
+   */
+  assistantFace?: AssistantFace
+  /**
    * What the person is looking at in your page (the menu item, a card, their filters, a note); each question carries it.
    * Compared by its contents; null clears it. `setContext()` does the same imperatively.
    */
@@ -512,6 +522,8 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
     placeholder,
     suggestions,
     conversation,
+    assistantName,
+    assistantFace,
     theme,
     primaryColor,
     logoUrl,
@@ -738,10 +750,11 @@ export const DataSquaresChat = forwardRef<DataSquaresChatHandle, DataSquaresChat
     () =>
       buildChatUrl({
         baseUrl, theme: urlTheme, primaryColor, logoUrl, background, font, scope, item, standalone, title, greeting, placeholder, suggestions, conversation,
+        assistantName, assistantFace,
         downloads: downloadsKey === undefined ? undefined : downloadsKey === 'none' ? false : (downloadsKey.split(',') as ChatDownload[]),
       }),
     // `suggestions` by its contents (suggestionsKey), not its identity.
-    [baseUrl, urlTheme, primaryColor, logoUrl, background, font, scope, item, standalone, title, greeting, placeholder, suggestionsKey, conversation, downloadsKey],
+    [baseUrl, urlTheme, primaryColor, logoUrl, background, font, scope, item, standalone, title, greeting, placeholder, suggestionsKey, conversation, assistantName, assistantFace, downloadsKey],
   )
 
   // 0.9.0: the chat's look as its page last said it, so the loading and error states match it.

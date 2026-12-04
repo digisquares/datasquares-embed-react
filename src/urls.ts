@@ -114,12 +114,24 @@ export interface ChatUrlOptions {
   suggestions?: readonly string[]
   /** One of the person's earlier conversations to open (its id). */
   conversation?: string
+  /** 0.10: the assistant's name over its answers (24 characters at most), in place of the embed app's. */
+  assistantName?: string
+  /** 0.10: the assistant's face, in place of the embed app's: `none`, the `sparkle`, or one of the drawn characters. */
+  assistantFace?: AssistantFace
   /**
    * 0.7: the downloads the chat may offer of a result, within what the embed app allows (it can only narrow): `false`,
    * none; a list of `xlsx` and `pdf`. Not set: what the app allows.
    */
   downloads?: false | readonly ChatDownload[]
 }
+
+/** 0.10: the drawn characters an assistant's face may be (each shown with a small sparkle, which marks the AI). */
+export const ASSISTANT_CHARACTERS = [
+  'owl', 'fox', 'cat', 'bear', 'penguin', 'bee', 'octopus', 'robot', 'sprout', 'cloud', 'sun', 'planet',
+] as const
+export type AssistantCharacter = (typeof ASSISTANT_CHARACTERS)[number]
+/** 0.10: the assistant's face: none, DataSquares' sparkle, or one of the drawn characters. */
+export type AssistantFace = 'none' | 'sparkle' | AssistantCharacter
 
 /** A result's download: Excel or PDF. */
 export type ChatDownload = 'xlsx' | 'pdf'
@@ -177,6 +189,8 @@ export function buildChatUrl(opts: ChatUrlOptions): string {
   set('placeholder', opts.placeholder)
   for (const s of (opts.suggestions ?? []).slice(0, 4)) if (s.trim()) url.searchParams.append('suggestion', s)
   set('conversation', opts.conversation)
+  set('assistant', opts.assistantName?.trim())
+  set('face', opts.assistantFace)
   const downloads = chatDownloadsOf(opts.downloads)
   if (downloads !== undefined) url.searchParams.set('downloads', downloads === false || downloads.length === 0 ? 'none' : downloads.join(','))
   return url.toString()

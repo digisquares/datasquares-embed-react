@@ -508,6 +508,7 @@ and there is no switch.
 | `title`, `greeting`, `placeholder` | The chat's heading (default "Ask AI"), what it says before the first question, the question field's placeholder. |
 | `suggestions` | Up to four questions to start with (default: questions about the menu's first items). |
 | `conversation` | One of the person's earlier conversations to open first (its id, from `onConversationChange`). |
+| `assistantName`, `assistantFace` | 0.10: the assistant's name (24 characters at most) and face over its answers, on the empty chat and in the question box, in place of the embed app's: `'none'`, `'sparkle'` or one of the drawn characters (`ASSISTANT_CHARACTERS`: owl, fox, cat, bear, penguin, bee, octopus, robot, sprout, cloud, sun, planet). Every face but the sparkle carries a small sparkle, which marks the AI. A name or face the chat cannot show leaves the app's. |
 | `context` | What the person is looking at in your page; each question carries it (below). |
 | `theme`, `primaryColor`, `logoUrl`, `background`, `font` | The look, as on the embed; each wins over the app's. The *Powered by DataSquares* credit always shows. |
 | `loadTimeoutMs`, `loadingFallback`, `errorFallback`, `frameTitle`, `zIndex` | As on the embed. |
@@ -809,6 +810,7 @@ goes in an address.
 | `chat-title`, `greeting`, `placeholder` | The chat's heading, what it says first, the question field's placeholder (`title` is HTML's own tooltip attribute, so the heading is `chat-title`). |
 | `suggestions` | A JSON array of questions, or one question a line (up to four). |
 | `scope`, `item`, `conversation` | As the React props. |
+| `assistant-name`, `assistant-face` | 0.10: as `assistantName` and `assistantFace`. |
 | `standalone` | Present: the analyst alone, as the React prop (also a `standalone` property). |
 | `theme`, `primary-color`, `logo-url`, `background`, `font` | The look. |
 | `launcher-label`, `position`, `panel-width`, `panel-height`, `height`, `z-index`, `load-timeout`, `frame-title` | As the React props. |

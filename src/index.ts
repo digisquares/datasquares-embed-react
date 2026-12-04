@@ -10,8 +10,8 @@ export type { ChatThemeTokens, ChatThemeSetting, ChatRadius, ChatShadow } from '
 export { useDataSquaresChat } from './use-chat.js'
 export type { UseDataSquaresChat, UseDataSquaresChatOptions, DataSquaresChatBinding } from './use-chat.js'
 // The URL builders live outside the client component, so a server component or route can call them.
-export { buildChatUrl, buildEmbedUrl, buildSessionEmbedUrl, embedOrigin } from './urls.js'
-export type { ChatDownload, ChatUrlOptions, EmbedFont, EmbedMenuLayout, EmbedUrlOptions } from './urls.js'
+export { ASSISTANT_CHARACTERS, buildChatUrl, buildEmbedUrl, buildSessionEmbedUrl, embedOrigin } from './urls.js'
+export type { AssistantCharacter, AssistantFace, ChatDownload, ChatUrlOptions, EmbedFont, EmbedMenuLayout, EmbedUrlOptions } from './urls.js'
 export {
   CHAT_CONTEXT_LIMITS,
   CHAT_VIEWS,

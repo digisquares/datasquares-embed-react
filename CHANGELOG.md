@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.10.0
+
+### Added
+
+- **The assistant's name and face, per page.** `assistantName` and
+  `assistantFace` on `DataSquaresChat` (`assistant-name` and `assistant-face`
+  on `<datasquares-chat>`) name the chat's assistant and give it a face, in
+  place of the ones set on the embed app's look: `'none'`, `'sparkle'` or one
+  of the twelve drawn characters (`ASSISTANT_CHARACTERS`, typed as
+  `AssistantFace`). Every face but the sparkle carries a small sparkle, which
+  marks the AI. They travel in the chat's address as `assistant` and `face`;
+  a name the chat cannot show (over 24 characters, or with no letter or
+  digit) or a face it does not know leaves the app's. A change loads the
+  chat again.
+
 ## 0.9.1
 
 ### Fixed
